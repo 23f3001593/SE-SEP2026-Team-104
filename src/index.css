@@ -1,0 +1,154 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+.login-backdrop {
+  background:
+    radial-gradient(circle at 12% 10%, rgba(99, 102, 241, 0.12), transparent 32%),
+    #f4f6fb;
+}
+
+.hero-grid {
+  background-image:
+    linear-gradient(rgba(148, 163, 184, 0.09) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.09) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: linear-gradient(to bottom, black, transparent);
+}
+
+/* High-risk badge ka gentle red pulse.
+   Reduced-motion preference wale users ke liye animation band hai. */
+@keyframes risk-blink {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.72;
+    transform: scale(1.03);
+  }
+}
+
+.risk-high-blink {
+  animation: risk-blink 1.15s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .risk-high-blink {
+    animation: none;
+  }
+}
+
+/* Dashboard dark theme */
+.dashboard-theme {
+  min-height: 100vh;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.dashboard-theme.dark-mode {
+  background-color: #0b1020 !important;
+  color: #e2e8f0;
+}
+
+.dashboard-theme.dark-mode .bg-white {
+  background-color: #141d31 !important;
+}
+
+.dashboard-theme.dark-mode .bg-slate-50 {
+  background-color: #0f1728 !important;
+}
+
+.dashboard-theme.dark-mode .bg-slate-100 {
+  background-color: #1d2940 !important;
+}
+
+.dashboard-theme.dark-mode [class*="border-slate-"] {
+  border-color: #2a3850 !important;
+}
+
+.dashboard-theme.dark-mode .text-slate-950,
+.dashboard-theme.dark-mode .text-slate-900,
+.dashboard-theme.dark-mode .text-slate-800 {
+  color: #f1f5f9 !important;
+}
+
+.dashboard-theme.dark-mode .text-slate-700,
+.dashboard-theme.dark-mode .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+.dashboard-theme.dark-mode .text-slate-500,
+.dashboard-theme.dark-mode .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+/* Softer status surfaces in dark mode */
+.dashboard-theme.dark-mode .bg-indigo-50 {
+  background-color: #242044 !important;
+}
+
+.dashboard-theme.dark-mode .bg-emerald-50 {
+  background-color: #10352d !important;
+}
+
+.dashboard-theme.dark-mode .bg-amber-50 {
+  background-color: #3a2b11 !important;
+}
+
+.dashboard-theme.dark-mode .bg-rose-50 {
+  background-color: #3a1e2b !important;
+}
+
+.dashboard-theme.dark-mode .bg-teal-50 {
+  background-color: #103638 !important;
+}
+
+.dashboard-theme.dark-mode .bg-violet-50 {
+  background-color: #2b1e45 !important;
+}
+
+.dashboard-theme.dark-mode .text-indigo-700 {
+  color: #c4b5fd !important;
+}
+
+.dashboard-theme.dark-mode .text-emerald-700 {
+  color: #6ee7b7 !important;
+}
+
+.dashboard-theme.dark-mode .text-amber-700,
+.dashboard-theme.dark-mode .text-amber-800,
+.dashboard-theme.dark-mode .text-amber-900 {
+  color: #fcd34d !important;
+}
+
+.dashboard-theme.dark-mode .text-rose-700,
+.dashboard-theme.dark-mode .text-rose-800 {
+  color: #fda4af !important;
+}
+
+.dashboard-theme.dark-mode .text-violet-700 {
+  color: #d8b4fe !important;
+}
