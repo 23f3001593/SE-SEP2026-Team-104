@@ -133,7 +133,7 @@ export default function LoginRegister({ onLogin, onRegister }) {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  function handleLogin(event) {
+  async function handleLogin(event) {
     event.preventDefault();
     setError("");
 
@@ -142,7 +142,9 @@ export default function LoginRegister({ onLogin, onRegister }) {
       return;
     }
 
-    if (!onLogin(role, identifier, password)) {
+    const signedIn = await onLogin(role, identifier, password);
+
+    if (!signedIn) {
       setError("ID or password is incorrect.");
       return;
     }
@@ -156,11 +158,11 @@ export default function LoginRegister({ onLogin, onRegister }) {
     navigate(dashboardPaths[role], { replace: true });
   }
 
-  function handleRegister(event) {
+  async function handleRegister(event) {
     event.preventDefault();
     setError("");
 
-    const result = onRegister(registration);
+    const result = await onRegister(registration);
 
     if (!result.ok) {
       setError(result.error);
