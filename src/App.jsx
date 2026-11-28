@@ -650,8 +650,8 @@ export default function App() {
   const [user, setUser] = useState(readSavedUser);
   const navigate = useNavigate();
 
-  function handleLogin(role, identifier, password) {
-    const account = authenticate(role, identifier, password);
+  async function handleLogin(role, identifier, password) {
+    const account = await authenticate(role, identifier, password);
     if (!account) return false;
 
     const safeUser = {

@@ -2,33 +2,31 @@ export const INSTITUTE_EMAIL_DOMAIN = "ds.study.iitm.ac.in";
 export const DEMO_STAFF_ACCOUNTS_STORAGE_KEY =
   "northstar-demo-staff-accounts:v1";
 
-// Frontend demo accounts only.
-// Demo passwords are for frontend testing only and are not secure credentials.
+// Seeded backend accounts, shown under "Try a demo account".
+// These logins go through the Flask API against the seeded database.
 export const DEMO_ACCOUNTS = [
   {
     role: "student",
-    id: "ROLL-DEMO-01",
-    email: `roll-demo-01@${INSTITUTE_EMAIL_DOMAIN}`,
+    id: "22F9000001",
+    email: "22f9000001@example.com",
     password: "Student@123",
-    name: "Aarav Mehta",
-    title: "Student · Demo cohort",
+    name: "Sample Student 01",
+    title: "Student · Seeded cohort",
   },
   {
     role: "ta",
-    id: "TA-DEMO-01",
-    email: "ta.demo@example.invalid",
+    id: "23F9000052",
+    email: "23f9000052@example.com",
     password: "TA@123",
-    name: "Priya Nair",
-    title: "Teaching Assistant · CS101",
-    courseCode: "CS101",
-    courseName: "Introduction to Python and Programming",
+    name: "Sample TA 1",
+    title: "Teaching Assistant · Seeded cohort",
   },
   {
     role: "admin",
-    id: "ADMIN-DEMO-01",
-    email: "admin.demo@example.invalid",
+    id: "ADM-001",
+    email: "admin@example.com",
     password: "Admin@123",
-    name: "Programme Admin",
+    name: "Sample Administrator",
     title: "Programme Administrator",
   },
 ];
@@ -114,24 +112,47 @@ export function getDemoAccounts() {
   return accounts;
 }
 
-export function authenticate(role, identifier, password) {
-  const enteredId = normalize(identifier);
-  const enteredRole = normalize(role);
+async function apiRequest(path, { method = "GET", body } = {}) {
+  const response = await fetch(`/api${path}`, {
+    method,
+    credentials: "include",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
 
-  return (
-    getDemoAccounts().find((account) => {
-      const idMatches = normalize(account.id) === enteredId;
-      const emailMatches = normalize(account.email) === enteredId;
-      const isActive = normalize(account.status || "Active") !== "inactive";
+  const data = await response.json().catch(() => ({}));
 
-      return (
-        normalize(account.role) === enteredRole &&
-        (idMatches || emailMatches) &&
-        account.password === password &&
-        isActive
-      );
-    }) ?? null
-  );
+  if (!response.ok) {
+    throw new Error(data.message || "Request failed. Please try again.");
+  }
+
+  return data;
+}
+
+const ROLE_TITLES = {
+  student: "Student",
+  ta: "Teaching Assistant",
+  admin: "Programme Administrator",
+};
+
+export async function authenticate(role, identifier, password) {
+  try {
+    const data = await apiRequest("/login", {
+      method: "POST",
+      body: { role, login_id: identifier, password },
+    });
+
+    return {
+      role: data.role,
+      id: data.login_id,
+      name: data.name,
+      title: ROLE_TITLES[data.role] ?? "Member",
+      email: "",
+      phone: "",
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -303,7 +324,7 @@ export function setDemoStaffAccountStatus(
   });
 }
 
-export function registerStudent(form = {}) {
+export async function registerStudent(form = {}) {
   const name = String(form.name ?? "").trim();
   const phone = String(form.phone ?? "").trim();
   const rollNo = String(form.rollNo ?? "").trim().toLowerCase();
@@ -339,32 +360,32 @@ export function registerStudent(form = {}) {
     };
   }
 
-  const alreadyExists = getDemoAccounts().some(
-    (account) =>
-      normalize(account.id) === rollNo || normalize(account.email) === email
-  );
+  try {
+    const data = await apiRequest("/register", {
+      method: "POST",
+      body: {
+        roll_no: rollNo,
+        name,
+        email,
+        phone,
+        password,
+      },
+    });
 
-  if (alreadyExists) {
     return {
-      ok: false,
-      error: "An account with this roll number or email already exists.",
+      ok: true,
+      account: {
+        role: "student",
+        id: data.student.roll_no,
+        email: data.student.email,
+        phone,
+        name: data.student.name,
+        title: "Student · Registered account",
+      },
     };
+  } catch (error) {
+    return { ok: false, error: error.message };
   }
-
-  const account = {
-    role: "student",
-    id: rollNo,
-    email,
-    phone,
-    password,
-    name,
-    title: "Student · Registered demo account",
-  };
-
-  // Temporary demo registration. It resets when the page is refreshed.
-  DEMO_ACCOUNTS.push(account);
-
-  return { ok: true, account };
 }
 
 // Demo-only password change. This is not a production password reset.
