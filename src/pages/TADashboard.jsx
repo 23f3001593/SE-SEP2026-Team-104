@@ -26,11 +26,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import {
-  changeDemoPassword,
-  DEMO_ACCOUNTS,
-  TA_OVERVIEW,
-} from "../data/mockData";
+import { apiRequest } from "../api.js";
 
 const THEME_STORAGE_KEY = "northstar-dashboard-theme";
 
@@ -137,15 +133,68 @@ function getInitials(name = "") {
 }
 
 function scoreLabel(assessment) {
-  if (!assessment || assessment.applicable === false) {
+  if (assessment?.applicable === false) {
     return "Not applicable";
   }
 
-  if (assessment.score === null || assessment.score === undefined) {
-    return "Pending";
+  if (
+    !assessment ||
+    assessment.score === null ||
+    assessment.score === undefined
+  ) {
+    return "Not recorded";
   }
 
-  return `${assessment.score}/100`;
+  // Backend max score nahi bhej raha, isliye /100 assume nahi kar rahe.
+  return String(assessment.score);
+}
+
+function eligibilityLabel(value) {
+  if (value === true) return "Eligible";
+  if (value === false) return "Not eligible";
+
+  if (value === null || value === undefined || value === "") {
+    return "Not recorded";
+  }
+
+  return String(value);
+}
+
+function formatBackendKey(key) {
+  return String(key)
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
+function displayBackendValue(value) {
+  if (value === null || value === undefined || value === "") {
+    return "Not recorded";
+  }
+
+  if (typeof value === "boolean") {
+    return value ? "Yes" : "No";
+  }
+
+  if (Array.isArray(value)) {
+    return value.length
+      ? value.map(displayBackendValue).join(", ")
+      : "None";
+  }
+
+  if (typeof value === "object") {
+    const entries = Object.entries(value);
+
+    return entries.length
+      ? entries
+        .map(
+          ([key, nestedValue]) =>
+            `${formatBackendKey(key)}: ${displayBackendValue(nestedValue)}`
+        )
+        .join("; ")
+      : "None";
+  }
+
+  return String(value);
 }
 
 async function copyTextToClipboard(text) {
@@ -201,35 +250,31 @@ function ModalFrame({
         role="dialog"
         aria-modal="true"
         aria-labelledby="ta-modal-title"
-        className={`max-h-[92vh] w-full ${width} overflow-y-auto rounded-[1.75rem] border shadow-2xl ${
-          isDark
-            ? "border-slate-700 bg-slate-950 text-slate-100"
-            : "border-slate-200 bg-white text-slate-900"
-        }`}
+        className={`max-h-[92vh] w-full ${width} overflow-y-auto rounded-[1.75rem] border shadow-2xl ${isDark
+          ? "border-slate-700 bg-slate-950 text-slate-100"
+          : "border-slate-200 bg-white text-slate-900"
+          }`}
         style={{ colorScheme: isDark ? "dark" : "light" }}
       >
         <div
-          className={`sticky top-0 z-10 flex items-start justify-between gap-4 border-b px-5 py-4 backdrop-blur ${
-            isDark
-              ? "border-slate-800 bg-slate-950/95"
-              : "border-slate-100 bg-white/95"
-          }`}
+          className={`sticky top-0 z-10 flex items-start justify-between gap-4 border-b px-5 py-4 backdrop-blur ${isDark
+            ? "border-slate-800 bg-slate-950/95"
+            : "border-slate-100 bg-white/95"
+            }`}
         >
           <div>
             <h2
               id="ta-modal-title"
-              className={`text-lg font-extrabold ${
-                isDark ? "text-white" : "text-slate-900"
-              }`}
+              className={`text-lg font-extrabold ${isDark ? "text-white" : "text-slate-900"
+                }`}
             >
               {title}
             </h2>
 
             {subtitle && (
               <p
-                className={`mt-1 text-sm ${
-                  isDark ? "text-slate-300" : "text-slate-600"
-                }`}
+                className={`mt-1 text-sm ${isDark ? "text-slate-300" : "text-slate-600"
+                  }`}
               >
                 {subtitle}
               </p>
@@ -240,11 +285,10 @@ function ModalFrame({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className={`rounded-xl p-2 transition ${
-              isDark
-                ? "text-slate-300 hover:bg-slate-800 hover:text-white"
-                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-            }`}
+            className={`rounded-xl p-2 transition ${isDark
+              ? "text-slate-300 hover:bg-slate-800 hover:text-white"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              }`}
           >
             <X size={19} />
           </button>
@@ -261,13 +305,16 @@ function PasswordModal({ isDark, onClose, onSave }) {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
 
   const fieldClasses = isDark
     ? "border-slate-700 bg-slate-900 text-slate-100 placeholder:text-slate-400"
     : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-500";
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+
+    if (isSaving) return;
 
     if (newPassword.length < 8) {
       setError("The new password must contain at least 8 characters.");
@@ -279,14 +326,17 @@ function PasswordModal({ isDark, onClose, onSave }) {
       return;
     }
 
-    const result = onSave({ currentPassword, newPassword });
+    setError("");
+    setIsSaving(true);
 
-    if (!result.ok) {
-      setError(result.error);
-      return;
+    try {
+      await onSave({ currentPassword, newPassword });
+      onClose(true);
+    } catch (requestError) {
+      setError(requestError.message || "Could not update the password.");
+    } finally {
+      setIsSaving(false);
     }
-
-    onClose(true);
   }
 
   return (
@@ -340,38 +390,36 @@ function PasswordModal({ isDark, onClose, onSave }) {
 
         {error && (
           <p
-            className={`rounded-xl px-3 py-2 text-sm font-semibold ${
-              isDark
-                ? "bg-rose-400/10 text-rose-200"
-                : "bg-rose-50 text-rose-800"
-            }`}
+            className={`rounded-xl px-3 py-2 text-sm font-semibold ${isDark
+              ? "bg-rose-400/10 text-rose-200"
+              : "bg-rose-50 text-rose-800"
+              }`}
           >
             {error}
           </p>
         )}
 
         <div
-          className={`flex justify-end gap-3 border-t pt-4 ${
-            isDark ? "border-slate-800" : "border-slate-200"
-          }`}
+          className={`flex justify-end gap-3 border-t pt-4 ${isDark ? "border-slate-800" : "border-slate-200"
+            }`}
         >
           <button
             type="button"
             onClick={() => onClose(false)}
-            className={`rounded-xl px-4 py-2.5 text-sm font-bold ${
-              isDark
-                ? "bg-slate-800 text-slate-100 hover:bg-slate-700"
-                : "bg-slate-100 text-slate-800 hover:bg-slate-200"
-            }`}
+            className={`rounded-xl px-4 py-2.5 text-sm font-bold ${isDark
+              ? "bg-slate-800 text-slate-100 hover:bg-slate-700"
+              : "bg-slate-100 text-slate-800 hover:bg-slate-200"
+              }`}
           >
             Cancel
           </button>
 
           <button
             type="submit"
-            className="rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-bold text-white"
+            disabled={isSaving}
+            className="rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Update password
+            {isSaving ? "Updating…" : "Update password"}
           </button>
         </div>
       </form>
@@ -379,7 +427,13 @@ function PasswordModal({ isDark, onClose, onSave }) {
   );
 }
 
-function StudentProfileModal({ student, isDark, onClose }) {
+function StudentProfileModal({
+  student,
+  isDark,
+  onClose,
+  isLoading = false,
+  error = "",
+}) {
   const surface = isDark
     ? "border-slate-700 bg-slate-900"
     : "border-slate-200 bg-slate-50";
@@ -390,10 +444,38 @@ function StudentProfileModal({ student, isDark, onClose }) {
     ["GAA", student.assessments?.gaa],
     ["OPPE 1", student.assessments?.oppe1],
     ["OPPE 2", student.assessments?.oppe2],
-    ["End-term", student.assessments?.endTerm],
+    ["ET", student.assessments?.endTerm],
   ];
 
-  const progress = Math.min(100, Math.max(0, Number(student.progress) || 0));
+  const eligibilityItems = [
+    ["OPPE eligibility", student.courseProgress?.oppe_eligibility],
+    ["End-term eligibility", student.courseProgress?.end_sem_eligibility],
+  ];
+
+  const riskEntries =
+    student.riskInformation &&
+      typeof student.riskInformation === "object" &&
+      !Array.isArray(student.riskInformation)
+      ? Object.entries(student.riskInformation)
+      : [];
+
+  const selectedCourses = Array.isArray(student.selectedCourses)
+    ? student.selectedCourses
+    : [];
+
+  const selectedProjects = Array.isArray(student.selectedProjects)
+    ? student.selectedProjects
+    : [];
+
+  const rawProgress = student.progress;
+
+  const progress =
+    rawProgress === null ||
+      rawProgress === undefined ||
+      rawProgress === "" ||
+      !Number.isFinite(Number(rawProgress))
+      ? null
+      : Math.min(100, Math.max(0, Number(rawProgress)));
 
   return (
     <ModalFrame
@@ -404,6 +486,23 @@ function StudentProfileModal({ student, isDark, onClose }) {
       width="max-w-5xl"
     >
       <div className="grid gap-5 p-5 md:grid-cols-2">
+        {isLoading && (
+          <p
+            role="status"
+            className={`md:col-span-2 rounded-xl border px-3 py-2.5 text-sm ${surface} ${muted}`}
+          >
+            Loading student details and course assessments…
+          </p>
+        )}
+
+        {error && (
+          <p
+            role="alert"
+            className="md:col-span-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2.5 text-sm font-semibold text-rose-800"
+          >
+            {error}
+          </p>
+        )}
         <section className={`rounded-3xl border p-5 ${surface}`}>
           <div className="flex items-start gap-4">
             <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-lg font-extrabold text-white">
@@ -413,9 +512,8 @@ function StudentProfileModal({ student, isDark, onClose }) {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h3
-                  className={`text-xl font-extrabold ${
-                    isDark ? "text-white" : "text-slate-900"
-                  }`}
+                  className={`text-xl font-extrabold ${isDark ? "text-white" : "text-slate-900"
+                    }`}
                 >
                   {student.name}
                 </h3>
@@ -460,7 +558,7 @@ function StudentProfileModal({ student, isDark, onClose }) {
                 Course progress
               </p>
               <p className="mt-1 text-2xl font-extrabold">
-                {student.progress}%
+                {progress === null ? "Not provided" : `${progress}%`}
               </p>
             </div>
 
@@ -472,16 +570,36 @@ function StudentProfileModal({ student, isDark, onClose }) {
             </div>
           </div>
 
-          <div
-            className={`mt-5 h-2.5 overflow-hidden rounded-full ${
-              isDark ? "bg-slate-800" : "bg-slate-200"
-            }`}
-          >
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500"
-              style={{ width: `${progress}%` }}
-            />
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {[
+              ["Level", student.level],
+              ["Courses completed", student.coursesCompleted],
+              ["Projects completed", student.projectsCompleted],
+            ].map(([label, value]) => (
+              <div key={label} className={`rounded-2xl border p-4 ${surface}`}>
+                <p className={`text-xs font-semibold ${muted}`}>{label}</p>
+                <p className="mt-1 text-lg font-extrabold">
+                  {displayBackendValue(value)}
+                </p>
+              </div>
+            ))}
           </div>
+
+          {progress === null ? (
+            <p className={`mt-5 rounded-xl border px-3 py-2.5 text-xs leading-5 ${surface} ${muted}`}>
+              The TA API does not provide a course-progress percentage.
+            </p>
+          ) : (
+            <div
+              className={`mt-5 h-2.5 overflow-hidden rounded-full ${isDark ? "bg-slate-800" : "bg-slate-200"
+                }`}
+            >
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+          )}
         </section>
 
         <section className={`rounded-3xl border p-5 ${surface}`}>
@@ -491,7 +609,8 @@ function StudentProfileModal({ student, isDark, onClose }) {
           </div>
 
           <p className={`mt-2 text-xs ${muted}`}>
-            Unpublished results appear as Pending.
+            Only assessment values returned by the backend are shown. Missing values
+            are labelled Not recorded.
           </p>
 
           <div className="mt-4 grid grid-cols-2 gap-3">
@@ -504,7 +623,90 @@ function StudentProfileModal({ student, isDark, onClose }) {
               </div>
             ))}
           </div>
+
+          <div className="mt-5">
+            <p className={`text-xs font-bold uppercase tracking-wide ${muted}`}>
+              Eligibility
+            </p>
+
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              {eligibilityItems.map(([label, value]) => (
+                <div
+                  key={label}
+                  className={`rounded-2xl border p-4 ${surface}`}
+                >
+                  <p className={`text-xs font-semibold ${muted}`}>{label}</p>
+                  <p className="mt-1 text-sm font-extrabold">
+                    {eligibilityLabel(value)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
         </section>
+
+        <section className={`rounded-3xl border p-5 md:col-span-2 ${surface}`}>
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="text-indigo-500" size={19} />
+            <h3 className="font-extrabold">Risk information</h3>
+          </div>
+
+          {riskEntries.length === 0 ? (
+            <p className={`mt-3 text-sm ${muted}`}>
+              No risk details returned.
+            </p>
+          ) : (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {riskEntries.map(([key, value]) => (
+                <div
+                  key={key}
+                  className={`rounded-2xl border p-4 ${surface}`}
+                >
+                  <p className={`text-xs font-semibold ${muted}`}>
+                    {formatBackendKey(key)}
+                  </p>
+                  <p className="mt-1 text-sm font-bold">
+                    {displayBackendValue(value)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className={`rounded-3xl border p-5 md:col-span-2 ${surface}`}>
+          <div className="flex items-center gap-2">
+            <BookOpen className="text-indigo-500" size={19} />
+            <h3 className="font-extrabold">Selected courses and projects</h3>
+          </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            {[
+              ["Selected course codes", selectedCourses],
+              ["Selected project codes", selectedProjects],
+            ].map(([label, codes]) => (
+              <div key={label} className={`rounded-2xl border p-4 ${surface}`}>
+                <p className={`text-xs font-semibold ${muted}`}>{label}</p>
+
+                {codes.length === 0 ? (
+                  <p className={`mt-2 text-sm ${muted}`}>None recorded</p>
+                ) : (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {codes.map((code, index) => (
+                      <span
+                        key={`${String(code)}-${index}`}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-bold ${surface}`}
+                      >
+                        {displayBackendValue(code)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+
       </div>
     </ModalFrame>
   );
@@ -523,34 +725,30 @@ function StatCard({
     <button
       type="button"
       onClick={onClick}
-      className={`group rounded-3xl border p-5 text-left shadow-sm transition hover:-translate-y-1 hover:shadow-lg ${
-        isDark
-          ? "border-slate-800 bg-slate-900 hover:border-slate-700"
-          : "border-slate-200 bg-white hover:border-indigo-200"
-      }`}
+      className={`group rounded-3xl border p-5 text-left shadow-sm transition hover:-translate-y-1 hover:shadow-lg ${isDark
+        ? "border-slate-800 bg-slate-900 hover:border-slate-700"
+        : "border-slate-200 bg-white hover:border-indigo-200"
+        }`}
     >
       <div className="flex items-start justify-between gap-3">
         <div>
           <p
-            className={`text-sm font-semibold ${
-              isDark ? "text-slate-300" : "text-slate-600"
-            }`}
+            className={`text-sm font-semibold ${isDark ? "text-slate-300" : "text-slate-600"
+              }`}
           >
             {title}
           </p>
 
           <p
-            className={`mt-2 text-3xl font-extrabold tracking-tight ${
-              isDark ? "text-white" : "text-slate-900"
-            }`}
+            className={`mt-2 text-3xl font-extrabold tracking-tight ${isDark ? "text-white" : "text-slate-900"
+              }`}
           >
             {value}
           </p>
 
           <p
-            className={`mt-1 text-xs ${
-              isDark ? "text-slate-400" : "text-slate-600"
-            }`}
+            className={`mt-1 text-xs ${isDark ? "text-slate-400" : "text-slate-600"
+              }`}
           >
             {hint}
           </p>
@@ -575,60 +773,16 @@ function StatCard({
 }
 
 export default function TADashboard({ user, onLogout }) {
-  const courseInfo =
-    TA_OVERVIEW.assignedCourse ?? TA_OVERVIEW.courses?.[0] ?? {};
+  const [taProfile, setTaProfile] = useState(null);
+  const [courseRecords, setCourseRecords] = useState([]);
+  const [apiStudents, setApiStudents] = useState([]);
+  const [allApiStudents, setAllApiStudents] = useState([]);
+  const [studentFilterLoading, setStudentFilterLoading] = useState(false);
+  const [studentFilterError, setStudentFilterError] = useState("");
+  const [atRiskStudents, setAtRiskStudents] = useState(null);
 
-  const assignedCourseCode = String(
-    user?.courseCode ??
-      user?.course_code ??
-      courseInfo.code ??
-      courseInfo.courseCode ??
-      "CS101"
-  ).toUpperCase();
-
-  const assignedCourseName =
-    user?.courseName ??
-    user?.course_name ??
-    courseInfo.name ??
-    courseInfo.courseName ??
-    "Assigned course";
-
-  const fallbackTA = DEMO_ACCOUNTS.find((account) => account.role === "ta");
-
-  const ta = user ??
-    fallbackTA ?? {
-      id: "TA-DEMO-01",
-      name: "Teaching Assistant",
-      email: "ta.demo@example.invalid",
-      role: "ta",
-    };
-
-  const taName = ta.name ?? "Teaching Assistant";
-  const taId = ta.id ?? ta.rollNo ?? "TA-DEMO-01";
-  const taEmail = ta.email ?? "Email not available";
-  const sourceStudents = TA_OVERVIEW.students ?? [];
-
-  const students = useMemo(
-    () =>
-      sourceStudents
-        .filter((student) => {
-          const studentCourse = String(
-            student.courseCode ?? student.course ?? assignedCourseCode
-          ).toUpperCase();
-
-          return studentCourse === assignedCourseCode;
-        })
-        .map((student, index) => ({
-          ...student,
-          id: String(student.id ?? student.rollNo ?? `student-${index + 1}`),
-          rollNo: student.rollNo ?? student.id ?? `STU-${index + 1}`,
-          courseCode: assignedCourseCode,
-          courseName: assignedCourseName,
-          riskLevel: normalizeRisk(student.riskLevel ?? student.risk),
-          progress: Number(student.progress ?? 0),
-        })),
-    [sourceStudents, assignedCourseCode, assignedCourseName]
-  );
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const [isDark, setIsDark] = useState(readSavedTheme);
   const [activeView, setActiveView] = useState("overview");
@@ -636,9 +790,75 @@ export default function TADashboard({ user, onLogout }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [riskFilter, setRiskFilter] = useState("All");
   const [selectedIds, setSelectedIds] = useState([]);
+
   const [profileStudent, setProfileStudent] = useState(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState("");
+
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [toast, setToast] = useState("");
+
+  const assignedCourse = useMemo(() => {
+    const courseCode = taProfile?.course_code;
+
+    if (!courseCode) return null;
+
+    const normalizedCode = String(courseCode).trim().toUpperCase();
+
+    return (
+      courseRecords.find(
+        (course) =>
+          String(course.course_code ?? "").trim().toUpperCase() ===
+          normalizedCode
+      ) ?? null
+    );
+  }, [taProfile?.course_code, courseRecords]);
+
+  const assignedCourseCode = taProfile?.course_code
+    ? String(taProfile.course_code).trim().toUpperCase()
+    : "Unassigned";
+
+  const assignedCourseName =
+    assignedCourse?.course_name ??
+    (taProfile?.course_code
+      ? "Course name unavailable"
+      : "No course assigned");
+
+  const taName = taProfile?.name ?? user?.name ?? "Teaching Assistant";
+
+  const taId =
+    taProfile?.roll_no ??
+    user?.login_id ??
+    user?.id ??
+    user?.rollNo ??
+    "—";
+
+  const taEmail = taProfile?.email ?? "Email not available";
+
+  const students = useMemo(
+    () =>
+      apiStudents.map((student, index) => ({
+        ...student,
+        id: String(student.roll_no ?? `student-${index + 1}`),
+        rollNo: student.roll_no ?? `STU-${index + 1}`,
+        courseCode: assignedCourseCode,
+        courseName: assignedCourseName,
+
+        level: student.level ?? null,
+        coursesCompleted: student.courses_completed ?? null,
+        projectsCompleted: student.projects_completed ?? null,
+        riskInformation: student.risk_information ?? null,
+
+        riskLevel: normalizeRisk(
+          student.risk_information?.risk_level ?? student.risk
+        ),
+
+        // Backend course-progress percentage nahi deta.
+        progress: null,
+        assessments: null,
+      })),
+    [apiStudents, assignedCourseCode, assignedCourseName]
+  );
 
   const riskCounts = useMemo(() => {
     const counts = {
@@ -647,16 +867,146 @@ export default function TADashboard({ user, onLogout }) {
       High: 0,
     };
 
-    students.forEach((student) => {
-      const risk = normalizeRisk(student.riskLevel);
+    allApiStudents.forEach((student) => {
+      const risk = normalizeRisk(
+        student.risk_information?.risk_level ?? student.risk
+      );
 
       if (Object.prototype.hasOwnProperty.call(counts, risk)) {
         counts[risk] += 1;
       }
     });
 
+    // Backend ka dedicated at-risk route High-risk students return karta hai.
+    if (Array.isArray(atRiskStudents)) {
+      counts.High = atRiskStudents.length;
+    }
+
     return counts;
-  }, [students]);
+  }, [allApiStudents, atRiskStudents]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadTADashboard() {
+      setIsLoading(true);
+      setLoadError("");
+
+      const [
+        profileResult,
+        coursesResult,
+        studentsResult,
+        atRiskResult,
+      ] = await Promise.allSettled([
+        apiRequest("/ta/profile"),
+        apiRequest("/ta/courses"),
+        apiRequest("/ta/students"),
+        apiRequest("/ta/students/at-risk"),
+      ]);
+
+      if (cancelled) return;
+
+      const failures = [];
+
+      if (profileResult.status === "fulfilled") {
+        setTaProfile(profileResult.value);
+      } else {
+        setTaProfile(null);
+        failures.push(
+          `Profile: ${profileResult.reason?.message ?? "request failed"}`
+        );
+      }
+
+      if (coursesResult.status === "fulfilled") {
+        setCourseRecords(
+          Array.isArray(coursesResult.value) ? coursesResult.value : []
+        );
+      } else {
+        setCourseRecords([]);
+        failures.push(
+          `Course: ${coursesResult.reason?.message ?? "request failed"}`
+        );
+      }
+
+      if (studentsResult.status === "fulfilled") {
+        setAllApiStudents(
+          Array.isArray(studentsResult.value) ? studentsResult.value : []
+        );
+      } else {
+        setAllApiStudents([]);
+        failures.push(
+          `Students: ${studentsResult.reason?.message ?? "request failed"}`
+        );
+      }
+
+      if (atRiskResult.status === "fulfilled") {
+        setAtRiskStudents(
+          Array.isArray(atRiskResult.value) ? atRiskResult.value : []
+        );
+      } else {
+        // Risk count falls back to the full student list.
+        setAtRiskStudents(null);
+        failures.push(
+          `At-risk students: ${atRiskResult.reason?.message ?? "request failed"}`
+        );
+      }
+
+      setLoadError(failures.join(" | "));
+      setIsLoading(false);
+    }
+
+    loadTADashboard();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (riskFilter === "All") {
+      setApiStudents(allApiStudents);
+      setStudentFilterError("");
+      setStudentFilterLoading(false);
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    // UI label "Moderate" hai, backend filter value "medium" leta hai.
+    const backendRisk =
+      riskFilter === "Moderate" ? "medium" : riskFilter.toLowerCase();
+
+    setApiStudents([]);
+    setStudentFilterError("");
+    setStudentFilterLoading(true);
+
+    apiRequest(`/ta/students?risk=${encodeURIComponent(backendRisk)}`)
+      .then((result) => {
+        if (!cancelled) {
+          setApiStudents(Array.isArray(result) ? result : []);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setApiStudents([]);
+          setStudentFilterError(
+            error.message || "Could not load students for this risk filter."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setStudentFilterLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [riskFilter, allApiStudents]);
 
   useEffect(() => {
     try {
@@ -677,19 +1027,14 @@ export default function TADashboard({ user, onLogout }) {
     const query = searchTerm.trim().toLowerCase();
 
     return students.filter((student) => {
-      const matchesRisk =
-        riskFilter === "All" ||
-        normalizeRisk(student.riskLevel) === riskFilter;
-
-      const matchesSearch =
+      return (
         !query ||
         String(student.name ?? "").toLowerCase().includes(query) ||
         String(student.rollNo ?? "").toLowerCase().includes(query) ||
-        String(student.email ?? "").toLowerCase().includes(query);
-
-      return matchesRisk && matchesSearch;
+        String(student.email ?? "").toLowerCase().includes(query)
+      );
     });
-  }, [students, riskFilter, searchTerm]);
+  }, [students, searchTerm]);
 
   const selectedStudents = students.filter((student) =>
     selectedIds.includes(student.id)
@@ -715,6 +1060,7 @@ export default function TADashboard({ user, onLogout }) {
   };
 
   const currentPage = pageInfo[activeView] ?? pageInfo.overview;
+  const studentListLoading = isLoading || studentFilterLoading;
   const muted = isDark ? "text-slate-300" : "text-slate-600";
   const panel = isDark
     ? "border-slate-800 bg-slate-900"
@@ -722,6 +1068,112 @@ export default function TADashboard({ user, onLogout }) {
 
   function showMessage(message) {
     setToast(message);
+  }
+
+  async function openStudentProfile(student) {
+    setProfileStudent(student);
+    setProfileError("");
+    setProfileLoading(true);
+
+    const detailPath = `/ta/students/${encodeURIComponent(student.rollNo)}`;
+
+    try {
+      const [detailsResult, progressResult] = await Promise.allSettled([
+        apiRequest(detailPath),
+        apiRequest(`${detailPath}/progress`),
+      ]);
+
+      if (detailsResult.status === "rejected") {
+        throw detailsResult.reason;
+      }
+
+      const details = detailsResult.value;
+
+      const progressResponse =
+        progressResult.status === "fulfilled"
+          ? progressResult.value
+          : null;
+
+      // Separate progress endpoint fail ho toh detail endpoint ke progress se fallback.
+      const progressData =
+        progressResponse?.progress ?? details.progress ?? {};
+
+      const assignedProgress =
+        progressData.assigned_course_progress ?? null;
+
+      if (progressResult.status === "rejected") {
+        setProfileError(
+          `Student details loaded, but progress request failed: ${progressResult.reason?.message ?? "request failed"
+          }`
+        );
+      } else {
+        setProfileError("");
+      }
+
+      setProfileStudent((current) => {
+        if (!current || current.rollNo !== student.rollNo) {
+          return current;
+        }
+
+        return {
+          ...current,
+          id: String(details.roll_no ?? student.id),
+          rollNo: details.roll_no ?? student.rollNo,
+          name: details.name ?? student.name,
+          email: details.email ?? student.email,
+          phone: details.phone ?? student.phone ?? null,
+
+          level: details.level ?? student.level ?? null,
+          coursesCompleted:
+            details.courses_completed ??
+            student.coursesCompleted ??
+            null,
+          projectsCompleted:
+            details.projects_completed ??
+            student.projectsCompleted ??
+            null,
+
+          riskLevel: normalizeRisk(
+            details.risk_information?.risk_level ??
+            details.risk ??
+            student.riskLevel
+          ),
+          riskInformation:
+            details.risk_information ??
+            progressResponse?.risk_information ??
+            student.riskInformation ??
+            null,
+
+          courseCode:
+            assignedProgress?.course_code ??
+            progressResponse?.course_code ??
+            assignedCourseCode,
+          courseName: assignedCourseName,
+
+          // Backend percentage nahi bhejta; percentage invent nahi kar rahe.
+          progress: null,
+
+          courseProgress: assignedProgress,
+          selectedCourses: progressData.selected_courses ?? [],
+          selectedProjects: progressData.selected_projects ?? [],
+
+          assessments: assignedProgress
+            ? {
+              gaa: { score: assignedProgress.gaa_score },
+              oppe1: { score: assignedProgress.oppe1_score },
+              oppe2: { score: assignedProgress.oppe2_score },
+              endTerm: { score: assignedProgress.et_score },
+            }
+            : null,
+        };
+      });
+    } catch (error) {
+      setProfileError(
+        error.message || "Could not load the student profile."
+      );
+    } finally {
+      setProfileLoading(false);
+    }
   }
 
   function changeView(view) {
@@ -791,8 +1243,14 @@ export default function TADashboard({ user, onLogout }) {
     }
   }
 
-  function saveTAPassword({ currentPassword, newPassword }) {
-    return changeDemoPassword(ta, currentPassword, newPassword);
+  async function saveTAPassword({ currentPassword, newPassword }) {
+    await apiRequest("/change-password", {
+      method: "PUT",
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    });
   }
 
   function handleSignOut() {
@@ -831,11 +1289,10 @@ export default function TADashboard({ user, onLogout }) {
     <div
       data-ta-theme={isDark ? "dark" : "light"}
       style={{ colorScheme: isDark ? "dark" : "light" }}
-      className={`min-h-screen transition-colors duration-200 ${
-        isDark
-          ? "bg-[#0b1020] text-slate-100"
-          : "bg-[#f5f7fc] text-slate-900"
-      }`}
+      className={`min-h-screen transition-colors duration-200 ${isDark
+        ? "bg-[#0b1020] text-slate-100"
+        : "bg-[#f5f7fc] text-slate-900"
+        }`}
     >
       {mobileSidebarOpen && (
         <button
@@ -848,13 +1305,11 @@ export default function TADashboard({ user, onLogout }) {
 
       <div className="flex min-h-screen">
         <aside
-          className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r transition-transform duration-300 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
-            mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
-          } ${
-            isDark
+          className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r transition-transform duration-300 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
+            } ${isDark
               ? "border-slate-800 bg-slate-950 text-white"
               : "border-slate-800 bg-[#11162c] text-white"
-          }`}
+            }`}
         >
           <div className="flex items-center gap-3 px-5 py-6">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-lg shadow-indigo-500/25">
@@ -870,11 +1325,10 @@ export default function TADashboard({ user, onLogout }) {
           </div>
 
           <div
-            className={`mx-4 rounded-2xl border p-4 ${
-              isDark
-                ? "border-indigo-400/30 bg-indigo-400/10"
-                : "border-indigo-300/30 bg-indigo-400/10"
-            }`}
+            className={`mx-4 rounded-2xl border p-4 ${isDark
+              ? "border-indigo-400/30 bg-indigo-400/10"
+              : "border-indigo-300/30 bg-indigo-400/10"
+              }`}
           >
             <p className="text-xs font-bold uppercase tracking-wider text-indigo-100">
               Assigned course
@@ -901,11 +1355,10 @@ export default function TADashboard({ user, onLogout }) {
                   key={item.id}
                   type="button"
                   onClick={() => changeView(item.id)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-bold transition ${
-                    active
-                      ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-950/30"
-                      : "text-slate-200 hover:bg-white/10 hover:text-white"
-                  }`}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-bold transition ${active
+                    ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-950/30"
+                    : "text-slate-200 hover:bg-white/10 hover:text-white"
+                    }`}
                 >
                   <Icon size={18} />
                   <span className="flex-1">{item.label}</span>
@@ -953,22 +1406,20 @@ export default function TADashboard({ user, onLogout }) {
 
         <div className="min-w-0 flex-1">
           <header
-            className={`sticky top-0 z-30 border-b px-4 py-3 backdrop-blur-xl md:px-8 ${
-              isDark
-                ? "border-slate-800 bg-[#0b1020]/95 text-slate-100"
-                : "border-slate-200 bg-white/95 text-slate-900"
-            }`}
+            className={`sticky top-0 z-30 border-b px-4 py-3 backdrop-blur-xl md:px-8 ${isDark
+              ? "border-slate-800 bg-[#0b1020]/95 text-slate-100"
+              : "border-slate-200 bg-white/95 text-slate-900"
+              }`}
           >
             <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4">
               <div className="flex min-w-0 items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setMobileSidebarOpen(true)}
-                  className={`rounded-xl p-2 lg:hidden ${
-                    isDark
-                      ? "text-slate-200 hover:bg-slate-800"
-                      : "text-slate-700 hover:bg-slate-100"
-                  }`}
+                  className={`rounded-xl p-2 lg:hidden ${isDark
+                    ? "text-slate-200 hover:bg-slate-800"
+                    : "text-slate-700 hover:bg-slate-100"
+                    }`}
                   aria-label="Open sidebar"
                 >
                   <Menu size={20} />
@@ -976,16 +1427,14 @@ export default function TADashboard({ user, onLogout }) {
 
                 <div className="min-w-0">
                   <p
-                    className={`hidden text-xs font-bold uppercase tracking-wider sm:block ${
-                      isDark ? "text-indigo-300" : "text-indigo-700"
-                    }`}
+                    className={`hidden text-xs font-bold uppercase tracking-wider sm:block ${isDark ? "text-indigo-300" : "text-indigo-700"
+                      }`}
                   >
                     TA workspace · {assignedCourseCode}
                   </p>
                   <h1
-                    className={`truncate text-lg font-extrabold md:text-xl ${
-                      isDark ? "text-white" : "text-slate-900"
-                    }`}
+                    className={`truncate text-lg font-extrabold md:text-xl ${isDark ? "text-white" : "text-slate-900"
+                      }`}
                   >
                     {currentPage.title}
                   </h1>
@@ -994,11 +1443,10 @@ export default function TADashboard({ user, onLogout }) {
 
               <div className="flex shrink-0 items-center gap-2">
                 <div
-                  className={`hidden items-center gap-2 rounded-full border px-3 py-2 text-xs font-bold sm:flex ${
-                    isDark
-                      ? "border-slate-700 bg-slate-900 text-slate-200"
-                      : "border-slate-200 bg-white text-slate-700"
-                  }`}
+                  className={`hidden items-center gap-2 rounded-full border px-3 py-2 text-xs font-bold sm:flex ${isDark
+                    ? "border-slate-700 bg-slate-900 text-slate-200"
+                    : "border-slate-200 bg-white text-slate-700"
+                    }`}
                 >
                   <BookOpen size={14} className="text-indigo-500" />
                   {assignedCourseCode}
@@ -1011,11 +1459,10 @@ export default function TADashboard({ user, onLogout }) {
                     isDark ? "Switch to light mode" : "Switch to dark mode"
                   }
                   title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-                  className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
-                    isDark
-                      ? "border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-800"
-                      : "border-slate-200 bg-white text-slate-800 hover:bg-slate-100"
-                  }`}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${isDark
+                    ? "border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-800"
+                    : "border-slate-200 bg-white text-slate-800 hover:bg-slate-100"
+                    }`}
                 >
                   {isDark ? (
                     <Sun size={17} className="text-amber-400" />
@@ -1030,6 +1477,26 @@ export default function TADashboard({ user, onLogout }) {
 
           <main className="mx-auto max-w-[1440px] space-y-6 p-4 md:p-8">
             <p className={`text-sm ${muted}`}>{currentPage.subtitle}</p>
+            {isLoading && (
+              <div
+                role="status"
+                className={`rounded-2xl border px-4 py-3 text-sm ${panel} ${muted}`}
+              >
+                Loading TA profile, assigned course and students…
+              </div>
+            )}
+
+            {loadError && (
+              <div
+                role="alert"
+                className={`rounded-2xl border px-4 py-3 text-sm ${isDark
+                  ? "border-amber-400/30 bg-amber-400/10 text-amber-100"
+                  : "border-amber-200 bg-amber-50 text-amber-900"
+                  }`}
+              >
+                Some TA data could not be loaded: {loadError}
+              </div>
+            )}
 
             {activeView === "overview" && (
               <div className="space-y-6">
@@ -1095,6 +1562,35 @@ export default function TADashboard({ user, onLogout }) {
                           <Mail size={15} />
                           <span>{taEmail}</span>
                         </div>
+
+                        <div className="flex items-center gap-2">
+                          <Phone size={15} />
+                          <span>
+                            Phone: {displayBackendValue(taProfile?.phone)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/25 pt-4">
+                        {[
+                          ["Credits", assignedCourse?.credits],
+                          ["Prerequisite 1", assignedCourse?.prereq_1],
+                          ["Prerequisite 2", assignedCourse?.prereq_2],
+                          ["Corequisite 1", assignedCourse?.coreq_1],
+                          ["Corequisite 2", assignedCourse?.coreq_2],
+                        ].map(([label, value]) => (
+                          <div
+                            key={label}
+                            className="rounded-2xl border border-white/15 bg-white/10 p-3"
+                          >
+                            <p className="text-xs font-semibold text-indigo-100">
+                              {label}
+                            </p>
+                            <p className="mt-1 text-sm font-bold text-white">
+                              {displayBackendValue(value)}
+                            </p>
+                          </div>
+                        ))}
                       </div>
                     </div>
                   </div>
@@ -1103,7 +1599,7 @@ export default function TADashboard({ user, onLogout }) {
                 <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                   <StatCard
                     title="Total students"
-                    value={students.length}
+                    value={allApiStudents.length}
                     hint={`Assigned to ${assignedCourseCode}`}
                     icon={Users}
                     color="bg-indigo-500/10 text-indigo-500"
@@ -1177,9 +1673,9 @@ export default function TADashboard({ user, onLogout }) {
                       },
                     ].map((item) => {
                       const percentage =
-                        students.length === 0
+                        allApiStudents.length === 0
                           ? 0
-                          : Math.round((item.count / students.length) * 100);
+                          : Math.round((item.count / allApiStudents.length) * 100);
 
                       return (
                         <button
@@ -1196,9 +1692,8 @@ export default function TADashboard({ user, onLogout }) {
                           </div>
 
                           <div
-                            className={`h-2.5 overflow-hidden rounded-full ${
-                              isDark ? "bg-slate-800" : "bg-slate-100"
-                            }`}
+                            className={`h-2.5 overflow-hidden rounded-full ${isDark ? "bg-slate-800" : "bg-slate-100"
+                              }`}
                           >
                             <div
                               className={`h-full rounded-full ${item.color}`}
@@ -1241,11 +1736,10 @@ export default function TADashboard({ user, onLogout }) {
                         value={searchTerm}
                         onChange={(event) => setSearchTerm(event.target.value)}
                         placeholder="Search name, roll number or email"
-                        className={`w-full rounded-xl border py-3 pl-10 pr-3 text-sm outline-none focus:border-indigo-500 ${
-                          isDark
-                            ? "border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-400"
-                            : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-500"
-                        }`}
+                        className={`w-full rounded-xl border py-3 pl-10 pr-3 text-sm outline-none focus:border-indigo-500 ${isDark
+                          ? "border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-400"
+                          : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-500"
+                          }`}
                       />
                     </div>
 
@@ -1262,13 +1756,12 @@ export default function TADashboard({ user, onLogout }) {
                               setRiskFilter(risk);
                               setSelectedIds([]);
                             }}
-                            className={`rounded-full px-3.5 py-2 text-xs font-extrabold transition ${
-                              active
-                                ? "bg-indigo-600 text-white"
-                                : isDark
-                                  ? "bg-slate-800 text-slate-200 hover:bg-slate-700"
-                                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                            }`}
+                            className={`rounded-full px-3.5 py-2 text-xs font-extrabold transition ${active
+                              ? "bg-indigo-600 text-white"
+                              : isDark
+                                ? "bg-slate-800 text-slate-200 hover:bg-slate-700"
+                                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                              }`}
                           >
                             {risk}
                             {risk === "Low" && ` · ${riskCounts.Low}`}
@@ -1282,9 +1775,8 @@ export default function TADashboard({ user, onLogout }) {
                   </div>
 
                   <div
-                    className={`mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4 ${
-                      isDark ? "border-slate-800" : "border-slate-200"
-                    }`}
+                    className={`mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4 ${isDark ? "border-slate-800" : "border-slate-200"
+                      }`}
                   >
                     <label
                       className={`flex cursor-pointer items-center gap-2 text-sm ${muted}`}
@@ -1292,7 +1784,7 @@ export default function TADashboard({ user, onLogout }) {
                       <input
                         type="checkbox"
                         checked={allVisibleSelected}
-                        disabled={filteredStudents.length === 0}
+                        disabled={studentListLoading || filteredStudents.length === 0}
                         onChange={toggleVisibleSelection}
                         className="h-4 w-4 accent-indigo-600"
                       />
@@ -1317,9 +1809,21 @@ export default function TADashboard({ user, onLogout }) {
                   </div>
                 </section>
 
+                {studentFilterError && (
+                  <div
+                    role="alert"
+                    className={`rounded-2xl border px-4 py-3 text-sm ${isDark
+                      ? "border-rose-400/30 bg-rose-400/10 text-rose-200"
+                      : "border-rose-200 bg-rose-50 text-rose-800"
+                      }`}
+                  >
+                    Could not load this risk group: {studentFilterError}
+                  </div>
+                )}
+
                 <section className={`overflow-hidden rounded-3xl border shadow-sm ${panel}`}>
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[850px] border-collapse text-left">
+                    <table className="w-full min-w-[1100px] border-collapse text-left">
                       <thead
                         className={
                           isDark
@@ -1332,7 +1836,9 @@ export default function TADashboard({ user, onLogout }) {
                             <span className="sr-only">Select</span>
                           </th>
                           <th className="px-4 py-4">Student</th>
+                          <th className="px-4 py-4">Level</th>
                           <th className="px-4 py-4">Email</th>
+                          <th className="px-4 py-4">Completed</th>
                           <th className="px-4 py-4">Progress</th>
                           <th className="px-4 py-4">Risk</th>
                           <th className="px-5 py-4 text-right">Profile</th>
@@ -1340,15 +1846,21 @@ export default function TADashboard({ user, onLogout }) {
                       </thead>
 
                       <tbody>
+                        {studentListLoading && (
+                          <tr>
+                            <td colSpan="8" className="px-5 py-14 text-center">
+                              <p className={`text-sm ${muted}`}>Loading assigned students…</p>
+                            </td>
+                          </tr>
+                        )}
                         {filteredStudents.map((student) => (
                           <tr
                             key={student.id}
-                            onClick={() => setProfileStudent(student)}
-                            className={`cursor-pointer border-t transition ${
-                              isDark
-                                ? "border-slate-800 hover:bg-slate-800/60"
-                                : "border-slate-200 hover:bg-indigo-50"
-                            }`}
+                            onClick={() => openStudentProfile(student)}
+                            className={`cursor-pointer border-t transition ${isDark
+                              ? "border-slate-800 hover:bg-slate-800/60"
+                              : "border-slate-200 hover:bg-indigo-50"
+                              }`}
                           >
                             <td
                               className="px-5 py-4"
@@ -1381,33 +1893,49 @@ export default function TADashboard({ user, onLogout }) {
                                 </div>
                               </div>
                             </td>
+                            <td className={`px-4 py-4 text-sm ${muted}`}>
+                              {displayBackendValue(student.level)}
+                            </td>
 
                             <td className={`px-4 py-4 text-sm ${muted}`}>
                               {student.email || "Email not available"}
                             </td>
+                            <td className={`px-4 py-4 text-xs ${muted}`}>
+                              <div>
+                                Courses:{" "}
+                                {displayBackendValue(student.courses_completed)}
+                              </div>
+                              <div className="mt-1">
+                                Projects:{" "}
+                                {displayBackendValue(student.projects_completed)}
+                              </div>
+                            </td>
 
                             <td className="px-4 py-4">
-                              <div className="flex items-center gap-2">
-                                <div
-                                  className={`h-2 w-24 overflow-hidden rounded-full ${
-                                    isDark ? "bg-slate-800" : "bg-slate-200"
-                                  }`}
-                                >
+                              {student.progress === null || student.progress === undefined ? (
+                                <span className={`text-xs ${muted}`}>Not provided by API</span>
+                              ) : (
+                                <div className="flex items-center gap-2">
                                   <div
-                                    className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500"
-                                    style={{
-                                      width: `${Math.min(
-                                        100,
-                                        Math.max(0, student.progress)
-                                      )}%`,
-                                    }}
-                                  />
-                                </div>
+                                    className={`h-2 w-24 overflow-hidden rounded-full ${isDark ? "bg-slate-800" : "bg-slate-200"
+                                      }`}
+                                  >
+                                    <div
+                                      className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500"
+                                      style={{
+                                        width: `${Math.min(
+                                          100,
+                                          Math.max(0, Number(student.progress) || 0)
+                                        )}%`,
+                                      }}
+                                    />
+                                  </div>
 
-                                <span className="text-xs font-extrabold">
-                                  {student.progress}%
-                                </span>
-                              </div>
+                                  <span className="text-xs font-extrabold">
+                                    {student.progress}%
+                                  </span>
+                                </div>
+                              )}
                             </td>
 
                             <td className="px-4 py-4">
@@ -1422,13 +1950,12 @@ export default function TADashboard({ user, onLogout }) {
                                 type="button"
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  setProfileStudent(student);
+                                  openStudentProfile(student);
                                 }}
-                                className={`rounded-xl px-3 py-2 text-xs font-extrabold ${
-                                  isDark
-                                    ? "bg-indigo-400/10 text-indigo-200 hover:bg-indigo-400/20"
-                                    : "bg-indigo-50 text-indigo-800 hover:bg-indigo-100"
-                                }`}
+                                className={`rounded-xl px-3 py-2 text-xs font-extrabold ${isDark
+                                  ? "bg-indigo-400/10 text-indigo-200 hover:bg-indigo-400/20"
+                                  : "bg-indigo-50 text-indigo-800 hover:bg-indigo-100"
+                                  }`}
                               >
                                 Open profile
                               </button>
@@ -1436,7 +1963,7 @@ export default function TADashboard({ user, onLogout }) {
                           </tr>
                         ))}
 
-                        {filteredStudents.length === 0 && (
+                        {!studentListLoading && filteredStudents.length === 0 && (
                           <tr>
                             <td colSpan="6" className="px-5 py-14 text-center">
                               <Users className={`mx-auto ${muted}`} size={28} />
@@ -1471,11 +1998,10 @@ export default function TADashboard({ user, onLogout }) {
                     {faqItems.map((item) => (
                       <details
                         key={item.question}
-                        className={`group rounded-2xl border p-4 ${
-                          isDark
-                            ? "border-slate-700 bg-slate-950"
-                            : "border-slate-200 bg-slate-50"
-                        }`}
+                        className={`group rounded-2xl border p-4 ${isDark
+                          ? "border-slate-700 bg-slate-950"
+                          : "border-slate-200 bg-slate-50"
+                          }`}
                       >
                         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 font-extrabold">
                           <span>{item.question}</span>
@@ -1512,11 +2038,10 @@ export default function TADashboard({ user, onLogout }) {
                           href={document.href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className={`block rounded-2xl border p-4 transition hover:-translate-y-0.5 hover:border-indigo-400 ${
-                            isDark
-                              ? "border-slate-700 bg-slate-950"
-                              : "border-slate-200 bg-slate-50"
-                          }`}
+                          className={`block rounded-2xl border p-4 transition hover:-translate-y-0.5 hover:border-indigo-400 ${isDark
+                            ? "border-slate-700 bg-slate-950"
+                            : "border-slate-200 bg-slate-50"
+                            }`}
                         >
                           <div className="flex items-start gap-3">
                             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-500">
@@ -1552,6 +2077,8 @@ export default function TADashboard({ user, onLogout }) {
           student={profileStudent}
           isDark={isDark}
           onClose={() => setProfileStudent(null)}
+          isLoading={profileLoading}
+          error={profileError}
         />
       )}
 

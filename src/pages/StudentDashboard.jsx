@@ -16,6 +16,7 @@ import {
   Target,
   TrendingUp,
 } from "lucide-react";
+import { apiRequest } from "../api.js";
 import {
   DEMO_POLICY_QUIZ,
   STUDENT_OVERVIEW,
@@ -202,9 +203,8 @@ const STUDENT_DARK_MODE_CSS = `
 function Badge({ children, tone = "slate" }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${
-        BADGE_STYLES[tone] ?? BADGE_STYLES.slate
-      }`}
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${BADGE_STYLES[tone] ?? BADGE_STYLES.slate
+        }`}
     >
       {children}
     </span>
@@ -256,14 +256,298 @@ function Panel({ title, subtitle, action, children, className = "" }) {
   );
 }
 
+function getCodeList(value) {
+  if (!Array.isArray(value)) return [];
+
+  return value
+    .map((item) => {
+      if (typeof item === "string" || typeof item === "number") {
+        return String(item);
+      }
+
+      if (item && typeof item === "object") {
+        return (
+          item.course_code ??
+          item.courseCode ??
+          item.project_code ??
+          item.projectCode ??
+          item.code ??
+          ""
+        );
+      }
+
+      return "";
+    })
+    .filter(Boolean);
+}
+
+function formatBackendLabel(key) {
+  const labels = {
+    course_code: "Course code",
+    project_code: "Project code",
+    gaa_score: "GAA score",
+    oppe1_score: "OPPE 1 score",
+    oppe2_score: "OPPE 2 score",
+    et_score: "ET score",
+    oppe_eligibility: "OPPE eligibility",
+    end_sem_eligibility: "End-term eligibility",
+    milestones_submitted_percent: "Milestones submitted (%)",
+    level_1_viva_score: "Level 1 viva score",
+    level_2_viva_score: "Level 2 viva score",
+  };
+
+  return (
+    labels[key] ??
+    String(key).replace(/_/g, " ").replace(/\b\w/g, (letter) =>
+      letter.toUpperCase()
+    )
+  );
+}
+
+function formatBackendValue(value, key = "") {
+  if (value === null || value === undefined || value === "") {
+    return "Not recorded";
+  }
+
+  if (typeof value === "boolean") {
+    return key.toLowerCase().includes("eligibility")
+      ? value
+        ? "Eligible"
+        : "Not eligible"
+      : value
+        ? "Yes"
+        : "No";
+  }
+
+  if (Array.isArray(value)) {
+    return value.length
+      ? value.map((item) => formatBackendValue(item, key)).join(", ")
+      : "None";
+  }
+
+  if (typeof value === "object") {
+    return Object.entries(value)
+      .map(
+        ([childKey, childValue]) =>
+          `${formatBackendLabel(childKey)}: ${formatBackendValue(
+            childValue,
+            childKey
+          )}`
+      )
+      .join("; ");
+  }
+
+  return String(value);
+}
+
+function backendRecordTitle(record, kind, index) {
+  if (typeof record === "string" || typeof record === "number") {
+    return String(record);
+  }
+
+  const titleFields = [
+    "course_code",
+    "courseCode",
+    "project_code",
+    "projectCode",
+    "code",
+    "course_name",
+    "courseName",
+    "project_name",
+    "projectName",
+    "name",
+    "title",
+    "id",
+  ];
+
+  for (const field of titleFields) {
+    if (record?.[field] !== null && record?.[field] !== undefined) {
+      return String(record[field]);
+    }
+  }
+
+  return `${kind} ${index + 1}`;
+}
+
+function BackendCodeList({ codes, emptyMessage }) {
+  if (!Array.isArray(codes) || codes.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600">
+        {emptyMessage}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {codes.map((code, index) => (
+        <Badge key={`${code}-${index}`} tone="indigo">
+          {code}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
+function BackendRecordList({ records, kind, emptyMessage }) {
+  if (!Array.isArray(records) || records.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600">
+        {emptyMessage}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {records.map((record, index) => {
+        const isObject =
+          record !== null &&
+          typeof record === "object" &&
+          !Array.isArray(record);
+
+        const fields = isObject
+          ? Object.entries(record)
+          : [["value", record]];
+
+        return (
+          <article
+            key={`${kind}-${index}`}
+            className="rounded-xl border border-slate-200 bg-white p-4"
+          >
+            <h3 className="font-bold text-slate-900">
+              {backendRecordTitle(record, kind, index)}
+            </h3>
+
+            <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+              {fields.map(([key, value]) => (
+                <div key={key}>
+                  <dt className="text-[11px] font-bold uppercase text-slate-500">
+                    {formatBackendLabel(key)}
+                  </dt>
+                  <dd className="mt-1 break-words text-sm text-slate-700">
+                    {formatBackendValue(value, key)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function CourseProgressCard({ courseCode, record }) {
+  const assessmentFields = [
+    ["GAA score", "gaa_score"],
+    ["OPPE 1 score", "oppe1_score"],
+    ["OPPE 2 score", "oppe2_score"],
+    ["ET score", "et_score"],
+  ];
+
+  const eligibilityFields = [
+    ["OPPE eligibility", "oppe_eligibility"],
+    ["End-term eligibility", "end_sem_eligibility"],
+  ];
+
+  return (
+    <article className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="font-bold text-slate-900">
+            {courseCode || "Course code not returned"}
+          </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            {record
+              ? "Course progress record returned by the backend."
+              : "Course code returned; progress record not available yet."}
+          </p>
+        </div>
+
+        <Badge tone={record ? "indigo" : "amber"}>
+          {record ? "Progress record" : "Not recorded"}
+        </Badge>
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        {assessmentFields.map(([label, key]) => (
+          <div key={key} className="rounded-xl bg-slate-50 p-3">
+            <p className="text-xs font-semibold text-slate-500">{label}</p>
+            <p className="mt-1 text-sm font-extrabold text-slate-900">
+              {formatBackendValue(record?.[key], key)}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        {eligibilityFields.map(([label, key]) => (
+          <div key={key} className="rounded-xl bg-slate-50 p-3">
+            <p className="text-xs font-semibold text-slate-500">{label}</p>
+            <p className="mt-1 text-sm font-extrabold text-slate-900">
+              {formatBackendValue(record?.[key], key)}
+            </p>
+          </div>
+        ))}
+      </div>
+    </article>
+  );
+}
+
+function ProjectProgressCard({ projectCode, record }) {
+  const milestoneValue = record?.milestones_submitted_percent;
+  const milestoneLabel =
+    milestoneValue === null || milestoneValue === undefined || milestoneValue === ""
+      ? "Not recorded"
+      : `${milestoneValue}${String(milestoneValue).includes("%") ? "" : "%"}`;
+
+  const vivaFields = [
+    ["Level 1 viva score", "level_1_viva_score"],
+    ["Level 2 viva score", "level_2_viva_score"],
+  ];
+
+  return (
+    <article className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="font-bold text-slate-900">
+            {projectCode || "Project code not returned"}
+          </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            Project progress returned by the backend.
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl bg-slate-50 p-3">
+          <p className="text-xs font-semibold text-slate-500">
+            Milestones submitted (%)
+          </p>
+          <p className="mt-1 text-sm font-extrabold text-slate-900">
+            {milestoneLabel}
+          </p>
+        </div>
+
+        {vivaFields.map(([label, key]) => (
+          <div key={key} className="rounded-xl bg-slate-50 p-3">
+            <p className="text-xs font-semibold text-slate-500">{label}</p>
+            <p className="mt-1 text-sm font-extrabold text-slate-900">
+              {formatBackendValue(record?.[key], key)}
+            </p>
+          </div>
+        ))}
+      </div>
+    </article>
+  );
+}
+
 function DemoNotice() {
   return (
     <div className="flex gap-3 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm leading-6 text-violet-950">
       <Info className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" />
       <p>
-        <strong>Frontend demo:</strong> Scores, counts, risk level, alerts,
-        eligibility and quiz questions are sample data—not official programme
-        results.
       </p>
     </div>
   );
@@ -310,11 +594,10 @@ function RiskBadge({ level, isDark }) {
   );
 }
 
-function ProfileHero({ user, isDark }) {
-  const data = STUDENT_OVERVIEW;
-  const name = user?.name || "Student";
-  const email = user?.email || data.profile.email;
-  const phone = user?.phone || data.profile.phone;
+function ProfileHero({ user, student, riskInfo, isDark }) {
+  const name = student?.name || user?.name || "Student";
+  const email = student?.email || user?.email || "Email not available";
+  const phone = student?.phone || user?.phone || "Phone not available";
 
   return (
     <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-violet-800 via-indigo-700 to-fuchsia-600 p-5 text-white shadow-xl shadow-indigo-900/20 sm:p-7">
@@ -342,17 +625,17 @@ function ProfileHero({ user, isDark }) {
                 {name}
               </h2>
               <p className="mt-1 text-xs text-white/80">
-                Roll number: {user?.id || "—"}
+                Roll number: {student?.roll_no || user?.id || "—"}
               </p>
             </div>
           </div>
 
           <div className="mt-5 flex flex-wrap gap-2">
             <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white">
-              {data.profile.academicLevel}
+              {student?.level ? `Level ${student.level}` : "Level unavailable"}
             </span>
             <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white">
-              {data.profile.currentTerm}
+              {student?.level_start_term || student?.admission_term || "Term not recorded"}
             </span>
           </div>
 
@@ -372,17 +655,17 @@ function ProfileHero({ user, isDark }) {
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/20 bg-white/10 p-4 text-white backdrop-blur">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-white/90">
-                Risk level · demo
+                
               </p>
               <p className="mt-1 text-[10px] text-white/80">
-                Criteria need team confirmation
+                
               </p>
             </div>
-            <RiskBadge level={data.risk.level} isDark={isDark} />
+            <RiskBadge level={riskInfo?.risk_level ?? student?.risk} isDark={isDark} />
           </div>
 
           <p className="mt-3 text-xs leading-5 text-white/80">
-            {data.risk.reason}
+            {riskInfo?.message || "Risk information is not available from the backend."}
           </p>
         </div>
       </div>
@@ -514,19 +797,72 @@ function ProgressBar({
   );
 }
 
-function OverviewPage({ user, navigate, onViewCourse, quizHistory, isDark }) {
+function OverviewPage({
+  user,
+  navigate,
+  onViewCourse,
+  quizHistory,
+  isDark,
+  dashboardData,
+  profileData,
+  completedCoursesData,
+  remainingCoursesData,
+  progressData,
+  dashboardLoading,
+  dashboardError,
+}) {
   const data = STUDENT_OVERVIEW;
+
+  const student = profileData ?? dashboardData?.student ?? {};
+  const summary = dashboardData?.academic_summary ?? {};
+  const riskInfo =
+    dashboardData?.risk_information ?? student?.risk_information;
+
+  const displayName = student?.name || user?.name || "Student";
+
+  const completedCount =
+    completedCoursesData?.completed_courses_count ??
+    summary?.courses_completed ??
+    "—";
+
+  const remainingCount =
+    remainingCoursesData?.courses_remaining ??
+    summary?.courses_remaining ??
+    "—";
+
+  const projectsCount =
+    progressData?.projects_completed ??
+    student?.projects_completed ??
+    summary?.projects_completed ??
+    "—";
+
+  const courseRecords = Array.isArray(progressData?.course_progress)
+    ? progressData.course_progress
+    : [];
 
   return (
     <div className="space-y-5">
       <PageHeading
         eyebrow="Student workspace"
-        title={`Welcome back, ${(user?.name || "Student").split(" ")[0]}`}
+        title={`Welcome back, ${displayName.split(" ")[0]}`}
         description="Your profile, important alerts and course information in one place."
         action={<Badge tone="indigo">Live demo preview</Badge>}
       />
+      {dashboardError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
+          Could not load backend student data: {dashboardError}
+        </div>
+      )}
 
-      <ProfileHero user={user} isDark={isDark} />
+      <ProfileHero
+        user={user}
+        student={student}
+        riskInfo={riskInfo}
+        isDark={isDark}
+      />
 
       <AlertsPanel
         title="Your alerts & reminders"
@@ -534,35 +870,44 @@ function OverviewPage({ user, navigate, onViewCourse, quizHistory, isDark }) {
         emptyMessage="You have no sample alerts right now."
       />
 
-      <DemoNotice />
+      
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           icon={BookOpen}
-          label="Courses listed"
-          value={data.courses.length}
-          note="Sample course list; not a completion count"
+          label="Courses completed"
+          value={
+            dashboardLoading ? "…" : (summary?.courses_completed ?? "—")
+          }
+          note="From your backend academic summary"
           tone="indigo"
         />
+
         <MetricCard
           icon={CalendarDays}
-          label="Current term"
-          value={data.profile.currentTerm}
-          note="Demo profile field"
+          label="Courses remaining"
+          value={
+            dashboardLoading ? "…" : (summary?.courses_remaining ?? "—")
+          }
+          note="Based on the backend level target"
           tone="teal"
         />
+
         <MetricCard
           icon={GraduationCap}
-          label="Credits earned"
-          value={data.summary.creditsEarned}
-          note="Sample value"
+          label="Projects completed"
+          value={
+            dashboardLoading ? "…" : (summary?.projects_completed ?? "—")
+          }
+          note="From your backend academic summary"
           tone="violet"
         />
+
         <MetricCard
           icon={TrendingUp}
-          label="Overall progress"
-          value={`${data.summary.overallProgress}%`}
-          note="Illustrative demo value"
+          label="Academic level"
+          value={dashboardLoading ? "…" : (student?.level ?? "—")}
+          note="From your backend student profile"
           tone="amber"
         />
       </section>
@@ -570,60 +915,31 @@ function OverviewPage({ user, navigate, onViewCourse, quizHistory, isDark }) {
       <section className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)]">
         <Panel
           title="Your courses"
-          subtitle="Quick view of your sample course information."
+          subtitle="Course counts and progress records returned by the backend."
           action={
             <button
               type="button"
-              onClick={() => navigate("/dashboard/student/courses")}
+              onClick={() => onViewCourse()}
               className="inline-flex items-center gap-1 text-xs font-extrabold text-indigo-700 hover:text-indigo-900"
             >
               View all <ArrowRight className="h-4 w-4" />
             </button>
           }
         >
-          <div className="space-y-3">
-            {data.courses.map((course) => (
-              <div
-                key={course.courseCode}
-                className="rounded-xl border border-slate-100 bg-slate-50/70 p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-bold text-indigo-700">
-                      {course.courseCode}
-                    </p>
-                    <h3 className="mt-1 text-sm font-bold text-slate-800">
-                      {course.courseName}
-                    </h3>
-                  </div>
-                  <Badge tone={statusTone(course.status)}>
-                    {course.status} · demo
-                  </Badge>
-                </div>
-
-                <div className="mt-4">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-500">
-                      Course progress
-                    </span>
-                    <span className="text-xs font-extrabold text-indigo-700">
-                      {course.progress ?? 0}%
-                    </span>
-                  </div>
-
-                  <ProgressBar value={course.progress} />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onViewCourse(course.courseCode)}
-                  className="mt-3 text-xs font-bold text-indigo-700 hover:text-indigo-900"
-                >
-                  View course details →
-                </button>
-              </div>
-            ))}
+          <div className="mb-4 flex flex-wrap gap-2">
+            <Badge tone="emerald">Completed: {completedCount}</Badge>
+            <Badge tone="amber">Remaining: {remainingCount}</Badge>
           </div>
+
+          <BackendRecordList
+            records={courseRecords}
+            kind="Course progress"
+            emptyMessage={
+              dashboardLoading
+                ? "Loading course progress…"
+                : "The backend returned course counts, but no individual course-progress records for this student."
+            }
+          />
         </Panel>
 
         <section className="overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-600 to-fuchsia-600 p-6 text-white shadow-lg shadow-indigo-900/15">
@@ -711,228 +1027,374 @@ function EligibilityCard({ title, value, applicable }) {
   );
 }
 
-function CoursePage({ selectedCourseCode, setSelectedCourseCode }) {
-  const course =
-    STUDENT_OVERVIEW.courses.find(
-      (item) => item.courseCode === selectedCourseCode
-    ) ?? STUDENT_OVERVIEW.courses[0];
+function CoursePage({
+  dashboardData,
+  completedCoursesData,
+  remainingCoursesData,
+  progressData,
+  dashboardLoading,
+  dashboardError,
+}) {
+  const summary = dashboardData?.academic_summary ?? {};
 
-  const oppeApplicable =
-    course.assessments.oppe1.applicable ||
-    course.assessments.oppe2.applicable;
+  const completedCount =
+    completedCoursesData?.completed_courses_count ??
+    summary?.courses_completed ??
+    "—";
+
+  const remainingCount =
+    remainingCoursesData?.courses_remaining ??
+    summary?.courses_remaining ??
+    "—";
+
+  const totalRequired =
+    remainingCoursesData?.total_courses_required ??
+    summary?.total_courses_required ??
+    "—";
+
+  const completedCodes = getCodeList(
+    completedCoursesData?.completed_course_codes
+  );
+
+  const remainingCodes = getCodeList(
+    remainingCoursesData?.remaining_course_codes
+  );
+
+  const selectedCodes = getCodeList(
+    remainingCoursesData?.selected_course_codes
+  );
+
+  const completedRecords = Array.isArray(
+    completedCoursesData?.course_progress_records
+  )
+    ? completedCoursesData.course_progress_records
+    : [];
+
+  const courseProgressRecords = Array.isArray(progressData?.course_progress)
+    ? progressData.course_progress
+    : [];
+
+  const selectedCourses = Array.isArray(progressData?.selected_courses)
+    ? progressData.selected_courses
+    : [];
+
+  const allSelectedCourseCodes = Array.from(
+    new Set([
+      ...selectedCodes,
+      ...getCodeList(selectedCourses),
+    ])
+  );
+
+  // Completed endpoint aur progress endpoint dono same course records dete hain.
+  // Course code se merge karke duplicate cards avoid kar rahe hain.
+  const courseRecordsByCode = new Map();
+  const unidentifiedCourseRecords = [];
+
+  [...completedRecords, ...courseProgressRecords].forEach((record) => {
+    if (!record || typeof record !== "object" || Array.isArray(record)) {
+      return;
+    }
+
+    const courseCode = String(record.course_code ?? "").trim();
+
+    if (!courseCode) {
+      unidentifiedCourseRecords.push(record);
+      return;
+    }
+
+    courseRecordsByCode.set(courseCode, {
+      ...(courseRecordsByCode.get(courseCode) ?? {}),
+      ...record,
+    });
+  });
+
+  const courseCodes = Array.from(
+    new Set([
+      ...completedCodes,
+      ...remainingCodes,
+      ...allSelectedCourseCodes,
+      ...courseRecordsByCode.keys(),
+    ])
+  );
+
+  const courseCards = courseCodes.map((courseCode) => ({
+    courseCode,
+    record: courseRecordsByCode.get(courseCode) ?? null,
+  }));
+
+  const unidentifiedCourseCards = unidentifiedCourseRecords.map(
+    (record, index) => ({
+      key: `unidentified-course-${index}`,
+      courseCode: null,
+      record,
+    })
+  );
 
   return (
     <div className="space-y-5">
       <PageHeading
         eyebrow="Student workspace"
         title="Courses"
-        description="Select a course to see its assessments, scores, eligibility and requirements."
-        action={<Badge tone="indigo">Course details</Badge>}
+        description="Course counts, selected courses and progress returned by the student APIs."
+        action={<Badge tone="indigo">Backend course data</Badge>}
       />
 
-      <AlertsPanel
-        title={`${course.courseCode} alerts`}
-        alerts={course.alerts ?? []}
-        emptyMessage={`No course-specific sample alerts for ${course.courseCode}.`}
-      />
-
-      <DemoNotice />
-
-      <Panel
-        title="Select a course"
-        subtitle="Course assessment patterns can differ."
-      >
-        <select
-          value={course.courseCode}
-          onChange={(event) => setSelectedCourseCode(event.target.value)}
-          className="h-12 w-full max-w-2xl rounded-xl border border-slate-200 bg-white px-4 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+      {dashboardError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
         >
-          {STUDENT_OVERVIEW.courses.map((item) => (
-            <option key={item.courseCode} value={item.courseCode}>
-              {item.courseCode} · {item.courseName}
-            </option>
-          ))}
-        </select>
-
-        <div className="mt-5 flex flex-wrap items-start justify-between gap-3 border-t border-slate-100 pt-5">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-indigo-700">
-              {course.courseCode} · {course.credits} credits
-            </p>
-            <h2 className="mt-1 text-xl font-extrabold text-slate-950">
-              {course.courseName}
-            </h2>
-          </div>
-          <Badge tone={statusTone(course.status)}>{course.status} · demo</Badge>
+          {dashboardError}
         </div>
+      )}
 
-        <div className="mt-4 flex items-center gap-3">
-          <ProgressBar value={course.progress} />
-          <span className="text-xs font-bold text-slate-600">
-            {course.progress}%
-          </span>
-        </div>
-      </Panel>
+      
 
-      <section>
-        <div className="mb-4">
-          <h2 className="text-base font-extrabold text-slate-900">
-            Assessment scores
-          </h2>
-          <p className="mt-1 text-sm leading-5 text-slate-500">
-            Pending is different from 0/100. Not applicable means that
-            assessment is not part of this sample course.
-          </p>
-        </div>
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard
+          icon={BookOpen}
+          label="Courses completed"
+          value={dashboardLoading ? "…" : completedCount}
+          note="Backend completed-course count"
+          tone="indigo"
+        />
 
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {ASSESSMENTS.map((item) => (
-            <AssessmentCard
-              key={item.key}
-              label={item.label}
-              assessment={course.assessments[item.key]}
-            />
-          ))}
-        </div>
+        <MetricCard
+          icon={CalendarDays}
+          label="Courses remaining"
+          value={dashboardLoading ? "…" : remainingCount}
+          note="Backend remaining-course count"
+          tone="teal"
+        />
+
+        <MetricCard
+          icon={GraduationCap}
+          label="Courses required"
+          value={dashboardLoading ? "…" : totalRequired}
+          note="Backend level milestone target"
+          tone="violet"
+        />
+
+        <MetricCard
+          icon={TrendingUp}
+          label="Academic level"
+          value={
+            dashboardLoading
+              ? "…"
+              : completedCoursesData?.level ??
+              remainingCoursesData?.level ??
+              summary?.level ??
+              "—"
+          }
+          note="From the backend student record"
+          tone="amber"
+        />
       </section>
 
       <section className="grid gap-5 xl:grid-cols-2">
-        <Panel title="Eligibility">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <EligibilityCard
-              title="OPPE eligibility"
-              value={course.oppeEligible}
-              applicable={oppeApplicable}
-            />
-            <EligibilityCard
-              title="End-term eligibility"
-              value={course.endTermEligible}
-              applicable={course.assessments.endTerm.applicable}
-            />
-          </div>
-          <p className="mt-4 text-xs leading-5 text-slate-500">
-            Eligibility values are demo placeholders. Confirm what the
-            database fields mean before using real records.
-          </p>
+        <Panel
+          title="Completed course codes"
+          subtitle="Codes returned by the completed-courses endpoint."
+        >
+          <BackendCodeList
+            codes={completedCodes}
+            emptyMessage={
+              dashboardLoading
+                ? "Loading completed course codes…"
+                : completedCoursesData?.message ||
+                "The backend has not returned individual completed course codes."
+            }
+          />
         </Panel>
 
-        <Panel title="Course requirements">
-          <ul className="space-y-3">
-            {course.requirements.map((item, index) => (
-              <li
-                key={`${item}-${index}`}
-                className="flex gap-3 text-sm leading-6 text-slate-600"
-              >
-                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-fuchsia-500" />
-                {item}
-              </li>
-            ))}
-          </ul>
+        <Panel
+          title="Remaining course codes"
+          subtitle="Codes returned by the remaining-courses endpoint."
+        >
+          <BackendCodeList
+            codes={remainingCodes}
+            emptyMessage={
+              dashboardLoading
+                ? "Loading remaining course codes…"
+                : remainingCoursesData?.message ||
+                "The backend has not returned individual remaining course codes."
+            }
+          />
         </Panel>
       </section>
 
-      <section className="grid gap-5 sm:grid-cols-2">
-        <Panel title="Prerequisites">
-          <p className="text-sm text-slate-700">
-            {course.prerequisites.length
-              ? course.prerequisites.join(", ")
-              : "No prerequisites listed in this sample."}
-          </p>
+      <section className="grid gap-5 xl:grid-cols-2">
+        <Panel
+          title="Selected courses"
+          subtitle="Selected-course codes and records returned by the backend."
+        >
+          <BackendCodeList
+            codes={allSelectedCourseCodes}
+            emptyMessage="No selected course codes were returned."
+          />
         </Panel>
 
-        <Panel title="Corequisites">
-          <p className="text-sm text-slate-700">
-            {course.corequisites.length
-              ? course.corequisites.join(", ")
-              : "No corequisites listed in this sample."}
-          </p>
+        <Panel
+          title="Course scores and eligibility"
+          subtitle="GAA, OPPE, ET scores aur eligibility jo backend records mein available hain."
+        >
+          {courseCards.length === 0 &&
+            unidentifiedCourseCards.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600">
+              {dashboardLoading
+                ? "Loading course details…"
+                : "Backend ne course counts return kiye hain, lekin is student ke liye individual course codes ya progress records nahi bheje. Course code/record aane par har course ki details yahan dikhenगी."}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {courseCards.map(({ courseCode, record }) => (
+                <CourseProgressCard
+                  key={courseCode}
+                  courseCode={courseCode}
+                  record={record}
+                />
+              ))}
+
+              {unidentifiedCourseCards.map(({ key, courseCode, record }) => (
+                <CourseProgressCard
+                  key={key}
+                  courseCode={courseCode}
+                  record={record}
+                />
+              ))}
+            </div>
+          )}
         </Panel>
       </section>
+
+      <p className="text-xs leading-5 text-slate-500">
+      </p>
     </div>
   );
 }
 
-function ProjectPage() {
+function ProjectPage({
+  profileData,
+  progressData,
+  dashboardLoading,
+  dashboardError,
+}) {
+  const projectCount =
+    progressData?.projects_completed ??
+    profileData?.projects_completed ??
+    "—";
+
+  const selectedProjects = Array.isArray(progressData?.selected_projects)
+    ? progressData.selected_projects
+    : [];
+
+  const projectProgressRecords = Array.isArray(progressData?.project_progress)
+    ? progressData.project_progress
+    : [];
+  const selectedProjectCodes = getCodeList(selectedProjects);
+
+  const projectCodes = Array.from(
+    new Set([
+      ...selectedProjectCodes,
+      ...projectProgressRecords
+        .map((record) => String(record?.project_code ?? "").trim())
+        .filter(Boolean),
+    ])
+  );
+
+  const projectCards = projectCodes.map((projectCode) => ({
+    projectCode,
+    record:
+      projectProgressRecords.find(
+        (record) =>
+          String(record?.project_code ?? "").trim() === projectCode
+      ) ?? null,
+  }));
+
+  const unidentifiedProjectRecords = projectProgressRecords
+    .filter((record) => !String(record?.project_code ?? "").trim())
+    .map((record, index) => ({
+      key: `unidentified-project-${index}`,
+      record,
+    }));
+
   return (
     <div className="space-y-5">
       <PageHeading
         eyebrow="Student workspace"
         title="Projects"
-        description="View project information, requirements and available viva scores."
-        action={<Badge tone="indigo">Project details</Badge>}
+        description="Project counts, selections and progress returned by the student progress API."
+        action={<Badge tone="indigo">Backend project progress</Badge>}
       />
 
-      <DemoNotice />
-
-      {STUDENT_OVERVIEW.projects.map((project) => (
-        <section
-          key={project.projectCode}
-          className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6"
+      {dashboardError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-indigo-700">
-                {project.projectCode} · {project.credits} credits
-              </p>
-              <h2 className="mt-2 text-xl font-extrabold text-slate-950">
-                {project.projectName}
-              </h2>
+          {dashboardError}
+        </div>
+      )}
+
+      
+
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard
+          icon={Target}
+          label="Projects completed"
+          value={dashboardLoading ? "…" : projectCount}
+          note="From the backend student progress API"
+          tone="violet"
+        />
+      </section>
+
+      <section className="grid gap-5 xl:grid-cols-2">
+        <Panel
+          title="Selected projects"
+          subtitle="Project selections returned by the backend."
+        >
+          <BackendCodeList
+            codes={selectedProjectCodes}
+            emptyMessage="No selected project codes were returned."
+          />
+        </Panel>
+
+        <Panel
+          title="Project progress records"
+          subtitle="Progress records returned by the backend."
+        >
+          {projectCards.length === 0 &&
+            unidentifiedProjectRecords.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600">
+              {dashboardLoading
+                ? "Loading project details…"
+                : "No individual project progress records were returned for this student."}
             </div>
-            <Badge tone="amber">Demo data</Badge>
-          </div>
+          ) : (
+            <div className="space-y-3">
+              {projectCards.map(({ projectCode, record }) => (
+                <ProjectProgressCard
+                  key={projectCode}
+                  projectCode={projectCode}
+                  record={record}
+                />
+              ))}
 
-          <div className="mt-6">
-            <h3 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-800">
-              <FileText className="h-4 w-4 text-indigo-600" />
-              Viva scores · sample
-            </h3>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <AssessmentCard
-                label="Level 1 viva"
-                assessment={{
-                  applicable: true,
-                  score: project.level1VivaScore,
-                }}
-              />
-              <AssessmentCard
-                label="Level 2 viva"
-                assessment={{
-                  applicable: true,
-                  score: project.level2VivaScore,
-                }}
-              />
+              {unidentifiedProjectRecords.map(({ key, record }) => (
+                <ProjectProgressCard
+                  key={key}
+                  projectCode={null}
+                  record={record}
+                />
+              ))}
             </div>
-          </div>
+          )}
+        </Panel>
+      </section>
 
-          <div className="mt-5 grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2">
-            <div>
-              <p className="text-xs font-bold text-slate-600">
-                Prerequisites
-              </p>
-              <p className="mt-1 text-sm text-slate-700">
-                {project.prerequisites.length
-                  ? project.prerequisites.join(", ")
-                  : "None listed in this sample"}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs font-bold text-slate-600">Corequisites</p>
-              <p className="mt-1 text-sm text-slate-700">
-                {project.corequisites.length
-                  ? project.corequisites.join(", ")
-                  : "None listed in this sample"}
-              </p>
-            </div>
-          </div>
-
-          <p className="mt-4 text-xs leading-5 text-slate-500">
-            Project progress and term-requirement status are not shown here
-            until their meaning and correct wording are confirmed by the team.
-          </p>
-        </section>
-      ))}
+      <p className="text-xs leading-5 text-slate-500">
+        
+      </p>
     </div>
   );
 }
@@ -961,7 +1423,7 @@ function QuizHistoryPanel({ history, compact = false }) {
             Quiz attempt history
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Previous demo scores and submitted attempts.
+            Previous scores and submitted attempts.
           </p>
         </div>
         <Badge tone="indigo">
@@ -972,7 +1434,7 @@ function QuizHistoryPanel({ history, compact = false }) {
       {history.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600">
           No quiz attempts yet. Your score history will appear here after you
-          submit the demo quiz.
+          submit the quiz.
         </div>
       ) : (
         <div className="space-y-3">
@@ -999,8 +1461,7 @@ function QuizHistoryPanel({ history, compact = false }) {
       )}
 
       <p className="mt-4 text-xs leading-5 text-slate-500">
-        Demo attempt history is saved in this browser only. It is not an
-        official quiz record.
+        
       </p>
     </section>
   );
@@ -1027,7 +1488,7 @@ function QuizPage({
         action={<Badge tone="amber">Demo quiz only</Badge>}
       />
 
-      <DemoNotice />
+      
 
       {!started ? (
         <section className="rounded-2xl bg-gradient-to-r from-indigo-600 to-fuchsia-600 p-6 text-white shadow-lg shadow-indigo-900/15">
@@ -1039,8 +1500,7 @@ function QuizPage({
             {history.length ? "Start another attempt" : "Start the sample quiz"}
           </h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-white/90">
-            This sample quiz tests the UI flow only. Official questions,
-            passing score and attempt limits are not configured.
+            
           </p>
 
           <button
@@ -1297,25 +1757,102 @@ function readQuizHistory(key) {
 export default function StudentDashboard({ user, theme = "light" }) {
   const location = useLocation();
   const navigate = useNavigate();
-
+  const isDark = theme === "dark";
+  const [dashboardData, setDashboardData] = useState(null);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState("");
+  const [profileData, setProfileData] = useState(null);
+  const [completedCoursesData, setCompletedCoursesData] = useState(null);
+  const [remainingCoursesData, setRemainingCoursesData] = useState(null);
+  const [progressData, setProgressData] = useState(null);
   const studentKey = String(user?.id || "demo-student")
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]/g, "_");
 
   const historyKey = `northstar-demo-quiz-history:${studentKey}`;
-  const isDark = theme === "dark";
-
-  const [selectedCourseCode, setSelectedCourseCode] = useState(
-    STUDENT_OVERVIEW.courses[0]?.courseCode ?? ""
-  );
-  const [quizStarted, setQuizStarted] = useState(false);
-  const [answers, setAnswers] = useState({});
   const [quizHistory, setQuizHistory] = useState(() =>
     readQuizHistory(historyKey)
   );
+  const [quizStarted, setQuizStarted] = useState(false);
+  const [answers, setAnswers] = useState({});
   const [currentResult, setCurrentResult] = useState(null);
   const [quizError, setQuizError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadStudentData() {
+      setDashboardLoading(true);
+      setDashboardError("");
+
+      const results = await Promise.allSettled([
+        apiRequest("/student/profile"),
+        apiRequest("/student/dashboard"),
+        apiRequest("/student/courses/completed"),
+        apiRequest("/student/courses/remaining"),
+        apiRequest("/student/progress"),
+      ]);
+
+      if (cancelled) return;
+
+      const [
+        profileResult,
+        dashboardResult,
+        completedResult,
+        remainingResult,
+        progressResult,
+      ] = results;
+
+      setProfileData(
+        profileResult.status === "fulfilled" ? profileResult.value : null
+      );
+
+      setDashboardData(
+        dashboardResult.status === "fulfilled" ? dashboardResult.value : null
+      );
+
+      setCompletedCoursesData(
+        completedResult.status === "fulfilled" ? completedResult.value : null
+      );
+
+      setRemainingCoursesData(
+        remainingResult.status === "fulfilled" ? remainingResult.value : null
+      );
+
+      setProgressData(
+        progressResult.status === "fulfilled" ? progressResult.value : null
+      );
+
+      const failedEndpoints = [];
+
+      if (profileResult.status === "rejected") failedEndpoints.push("profile");
+      if (dashboardResult.status === "rejected") failedEndpoints.push("dashboard");
+      if (completedResult.status === "rejected") {
+        failedEndpoints.push("completed courses");
+      }
+      if (remainingResult.status === "rejected") {
+        failedEndpoints.push("remaining courses");
+      }
+      if (progressResult.status === "rejected") {
+        failedEndpoints.push("progress");
+      }
+
+      setDashboardError(
+        failedEndpoints.length
+          ? `Some student API requests failed: ${failedEndpoints.join(", ")}.`
+          : ""
+      );
+
+      setDashboardLoading(false);
+    }
+
+    loadStudentData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   useEffect(() => {
     setQuizHistory(readQuizHistory(historyKey));
@@ -1326,7 +1863,6 @@ export default function StudentDashboard({ user, theme = "light" }) {
   useEffect(() => {
     if (!refreshKey) return;
 
-    setSelectedCourseCode(STUDENT_OVERVIEW.courses[0]?.courseCode ?? "");
     setQuizStarted(false);
     setAnswers({});
     setCurrentResult(null);
@@ -1334,8 +1870,7 @@ export default function StudentDashboard({ user, theme = "light" }) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [refreshKey]);
 
-  function openCourse(courseCode) {
-    setSelectedCourseCode(courseCode);
+  function openCourse() {
     navigate("/dashboard/student/courses");
   }
 
@@ -1401,12 +1936,23 @@ export default function StudentDashboard({ user, theme = "light" }) {
   if (section === "courses") {
     pageContent = (
       <CoursePage
-        selectedCourseCode={selectedCourseCode}
-        setSelectedCourseCode={setSelectedCourseCode}
+        dashboardData={dashboardData}
+        completedCoursesData={completedCoursesData}
+        remainingCoursesData={remainingCoursesData}
+        progressData={progressData}
+        dashboardLoading={dashboardLoading}
+        dashboardError={dashboardError}
       />
     );
   } else if (section === "projects") {
-    pageContent = <ProjectPage />;
+    pageContent = (
+      <ProjectPage
+        profileData={profileData}
+        progressData={progressData}
+        dashboardLoading={dashboardLoading}
+        dashboardError={dashboardError}
+      />
+    );
   } else if (section === "quiz") {
     pageContent = (
       <QuizPage
@@ -1432,6 +1978,13 @@ export default function StudentDashboard({ user, theme = "light" }) {
         onViewCourse={openCourse}
         quizHistory={quizHistory}
         isDark={isDark}
+        dashboardData={dashboardData}
+        profileData={profileData}
+        completedCoursesData={completedCoursesData}
+        remainingCoursesData={remainingCoursesData}
+        progressData={progressData}
+        dashboardLoading={dashboardLoading}
+        dashboardError={dashboardError}
       />
     );
   }

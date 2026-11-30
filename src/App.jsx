@@ -26,11 +26,7 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import {
-  authenticate,
-  changeDemoPassword,
-  registerStudent,
-} from "./data/mockData";
+import { apiRequest } from "./api.js";
 import LoginRegister from "./pages/LoginRegister";
 import StudentDashboard from "./pages/StudentDashboard";
 import TADashboard from "./pages/TADashboard";
@@ -162,7 +158,7 @@ function PasswordResetModal({ theme, onClose, onChangePassword }) {
     ? "border-slate-700 bg-slate-900 text-slate-100 placeholder:text-slate-400"
     : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-500";
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setError("");
     setSuccess("");
@@ -177,7 +173,7 @@ function PasswordResetModal({ theme, onClose, onChangePassword }) {
       return;
     }
 
-    const result = onChangePassword?.({ currentPassword, newPassword });
+    const result = await onChangePassword?.({ currentPassword, newPassword });
 
     if (!result?.ok) {
       setError(result?.error || "Password change is not available.");
@@ -185,7 +181,7 @@ function PasswordResetModal({ theme, onClose, onChangePassword }) {
     }
 
     setSuccess(
-      "Demo password changed. This change may reset when the page reloads."
+      "Password changed successfully."
     );
     setCurrentPassword("");
     setNewPassword("");
@@ -646,49 +642,180 @@ function ProtectedDashboard({
   );
 }
 
+function normalizeBackendRole(value) {
+  const role = String(value ?? "").trim().toLowerCase();
+
+  if (role === "student") return "student";
+  if (role === "ta" || role === "teaching assistant") return "ta";
+  if (role === "admin" || role === "administrator") return "admin";
+
+  return null;
+}
+
+function mapBackendUser(data) {
+  const role = normalizeBackendRole(data?.role);
+  const id = data?.login_id ?? data?.id;
+
+  if (!role || !id) return null;
+
+  return {
+    role,
+    id: String(id),
+    name: data?.name || String(id),
+    email: data?.email || "",
+    phone: data?.phone || "",
+  };
+}
+
 export default function App() {
-  const [user, setUser] = useState(readSavedUser);
-  const navigate = useNavigate();
+const [user, setUser] = useState(readSavedUser);
+const [authChecking, setAuthChecking] = useState(true);
+const navigate = useNavigate();
 
-  function handleLogin(role, identifier, password) {
-    const account = authenticate(role, identifier, password);
-    if (!account) return false;
+useEffect(() => {
+  let cancelled = false;
 
-    const safeUser = {
-      role: account.role,
-      id: account.id,
-      name: account.name,
-      title: account.title,
-      email: account.email ?? "",
-      phone: account.phone ?? "",
-    };
+  apiRequest("/me")
+    .then((data) => {
+      if (cancelled) return;
 
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify(safeUser));
-    setUser(safeUser);
-    return true;
-  }
+      const restoredUser = mapBackendUser(data);
+      if (!restoredUser) {
+        throw new Error("Invalid session response");
+      }
 
-  function handleLogout() {
-    sessionStorage.removeItem(SESSION_KEY);
-    setUser(null);
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(restoredUser));
+      setUser(restoredUser);
+    })
+    .catch(() => {
+      if (cancelled) return;
 
-    navigate("/login", {
-      replace: true,
-      state: { message: "You have signed out successfully." },
+      sessionStorage.removeItem(SESSION_KEY);
+      setUser(null);
+    })
+    .finally(() => {
+      if (!cancelled) setAuthChecking(false);
     });
+
+  return () => {
+    cancelled = true;
+  };
+}, []);
+
+async function handleLogin(role, identifier, password) {
+  try {
+    const data = await apiRequest("/login", {
+      method: "POST",
+      body: JSON.stringify({
+        role,
+        login_id: identifier.trim(),
+        password,
+      }),
+    });
+
+    const signedInUser = mapBackendUser({
+      ...data,
+      role: data.role ?? role,
+      login_id: data.login_id ?? identifier.trim(),
+    });
+
+    if (!signedInUser) return false;
+
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(signedInUser));
+    setUser(signedInUser);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function handleRegister(registration) {
+  try {
+    const data = await apiRequest("/register", {
+      method: "POST",
+      body: JSON.stringify({
+        roll_no:
+          registration.rollNo ??
+          registration.roll_no ??
+          registration.rollNumber ??
+          registration.id,
+        name: registration.name ?? registration.fullName,
+        email:
+          registration.email ??
+          registration.instituteEmail ??
+          registration.institutionalEmail,
+        phone: registration.phone ?? registration.phoneNumber,
+        password: registration.password,
+      }),
+    });
+
+    const student = data.student;
+
+    return {
+      ok: true,
+      account: {
+        id: student.roll_no,
+        name: student.name,
+        email: student.email,
+      },
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error.message || "Registration failed.",
+    };
+  }
+}
+
+async function handleLogout() {
+  try {
+    await apiRequest("/logout", { method: "POST" });
+  } catch {
+    // Sign out locally even if the server request fails.
   }
 
-  function handlePasswordChange({ currentPassword, newPassword }) {
+  sessionStorage.removeItem(SESSION_KEY);
+  setUser(null);
+
+  navigate("/login", {
+    replace: true,
+    state: { message: "You have signed out successfully." },
+  });
+}
+
+  async function handlePasswordChange({ currentPassword, newPassword }) {
     if (!user) {
       return { ok: false, error: "Please sign in again." };
     }
 
-    return changeDemoPassword(user.id, currentPassword, newPassword);
-  }
+    try {
+      await apiRequest("/change-password", {
+        method: "PUT",
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      });
 
+      return { ok: true };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error.message || "Password change failed.",
+      };
+    }
+  }
   const homePath = user
     ? DASHBOARD_PATHS[user.role] ?? "/login"
     : "/login";
+
+  if (authChecking) {
+    return (
+      <div className="grid min-h-screen place-items-center text-sm text-slate-600">
+        Checking your session...
+      </div>
+    );
+  }
 
   return (
     <Routes>
@@ -702,7 +829,7 @@ export default function App() {
           ) : (
             <LoginRegister
               onLogin={handleLogin}
-              onRegister={registerStudent}
+              onRegister={handleRegister}
             />
           )
         }
