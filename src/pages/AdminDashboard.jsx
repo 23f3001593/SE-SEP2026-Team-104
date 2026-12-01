@@ -14,13 +14,7 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import {
-  STUDENT_OVERVIEW,
-  TA_OVERVIEW,
-  getDemoAccounts,
-  saveDemoStaffAccount,
-  setDemoStaffAccountStatus,
-} from "../data/mockData";
+import { apiRequest } from "../api.js";
 
 const DIRECTORY_STORAGE_KEY = "northstar-admin-demo-directory:v1";
 const ADMIN_AUDIT_STORAGE_KEY = "northstar-admin-demo-audit:v1";
@@ -99,40 +93,10 @@ function safeWriteJson(key, value) {
   }
 }
 
-function getCourseCatalog() {
-  const courseMap = new Map();
-
-  for (const course of STUDENT_OVERVIEW.courses ?? []) {
-    courseMap.set(course.courseCode, {
-      code: course.courseCode,
-      name: course.courseName,
-      credits: course.credits,
-    });
-  }
-
-  const assignedCourse = TA_OVERVIEW.assignedCourse;
-
-  if (assignedCourse?.code && !courseMap.has(assignedCourse.code)) {
-    courseMap.set(assignedCourse.code, {
-      code: assignedCourse.code,
-      name: assignedCourse.name || assignedCourse.code,
-      credits: null,
-    });
-  }
-
-  return Array.from(courseMap.values()).sort((a, b) =>
-    a.code.localeCompare(b.code)
-  );
-}
-
-const COURSE_CATALOG = getCourseCatalog();
+const COURSE_CATALOG = [];
 
 function courseNameFor(code) {
-  return (
-    COURSE_CATALOG.find((course) => course.code === code)?.name ||
-    cleanString(code) ||
-    "Unassigned"
-  );
+  return cleanString(code) || "Unassigned";
 }
 
 function normalizeRisk(value) {
@@ -147,151 +111,12 @@ function normalizeRisk(value) {
   return "Moderate";
 }
 
-function makeDemoStudents() {
-  const byId = new Map();
-
-  function addStudent(profile, courseRecords) {
-    const id = cleanString(profile.rollNo || profile.id);
-    if (!id) return;
-
-    const key = normalizeToken(id);
-    const existing = byId.get(key);
-
-    const courseMap = new Map(
-      (existing?.courses || []).map((course) => [course.code, course])
-    );
-
-    for (const course of courseRecords) {
-      const previousCourse = courseMap.get(course.code);
-      courseMap.set(course.code, {
-        ...previousCourse,
-        ...course,
-      });
-    }
-
-    const nextStudent = {
-      id,
-      rollNo: id,
-      name: cleanString(profile.name || existing?.name) || id,
-      email: cleanString(profile.email || existing?.email),
-      phone: cleanString(profile.phone || existing?.phone),
-      academicLevel: cleanString(
-        profile.academicLevel || existing?.academicLevel
-      ),
-      currentTerm: cleanString(profile.currentTerm || existing?.currentTerm),
-      overallRisk: normalizeRisk(
-        profile.overallRisk ||
-          profile.riskLevel ||
-          existing?.overallRisk ||
-          STUDENT_OVERVIEW.risk?.level
-      ),
-      riskReason: cleanString(
-        profile.riskReason ||
-          existing?.riskReason ||
-          STUDENT_OVERVIEW.risk?.reason
-      ),
-      courses: Array.from(courseMap.values()).sort((a, b) =>
-        a.code.localeCompare(b.code)
-      ),
-    };
-
-    byId.set(key, nextStudent);
-  }
-
-  for (const student of TA_OVERVIEW.students ?? []) {
-    const courseCode = cleanString(
-      student.courseCode ||
-        student.course ||
-        TA_OVERVIEW.assignedCourse?.code
-    );
-
-    const riskLevel = normalizeRisk(student.riskLevel);
-
-    addStudent(
-      {
-        ...student,
-        id: student.id || student.rollNo,
-        rollNo: student.rollNo || student.id,
-        overallRisk: student.riskLevel,
-      },
-      courseCode
-        ? [
-            {
-              code: courseCode,
-              name: courseNameFor(courseCode),
-              credits:
-                COURSE_CATALOG.find((course) => course.code === courseCode)
-                  ?.credits ?? null,
-              riskLevel,
-              riskReason: student.riskReason || "",
-              progress: student.progress ?? null,
-              status: "Sample course record",
-              assessments: student.assessments || {},
-              requirements: student.requirements || [],
-              alerts: [],
-            },
-          ]
-        : []
-    );
-  }
-
-  const studentProfile = STUDENT_OVERVIEW.profile;
-  const profileRisk = normalizeRisk(STUDENT_OVERVIEW.risk?.level);
-
-  addStudent(
-    {
-      ...studentProfile,
-      id: studentProfile.rollNo,
-      overallRisk: profileRisk,
-      riskReason: STUDENT_OVERVIEW.risk?.reason || "",
-    },
-    (STUDENT_OVERVIEW.courses ?? []).map((course) => ({
-      code: course.courseCode,
-      name: course.courseName,
-      credits: course.credits,
-      riskLevel: profileRisk,
-      riskReason:
-        "Demo placeholder only; official course risk rules are not confirmed.",
-      progress: course.progress ?? null,
-      status: course.status || "Not recorded",
-      assessments: course.assessments || {},
-      requirements: course.requirements || [],
-      alerts: course.alerts || [],
-    }))
-  );
-
-  return Array.from(byId.values());
-}
-
 function getDefaultTas() {
-  return getDemoAccounts()
-    .filter((account) => account.role === "ta")
-    .map((account) => ({
-      id: account.id,
-      name: account.name,
-      email: account.email || "",
-      phone: account.phone || "",
-      courseCode:
-        account.courseCode || TA_OVERVIEW.assignedCourse?.code || "",
-      courseName:
-        account.courseName ||
-        (account.courseCode
-          ? courseNameFor(account.courseCode)
-          : TA_OVERVIEW.assignedCourse?.name || ""),
-      status: account.status || "Active",
-    }));
+  return [];
 }
 
 function getDefaultAdmins() {
-  return getDemoAccounts()
-    .filter((account) => account.role === "admin")
-    .map((account) => ({
-      id: account.id,
-      name: account.name,
-      email: account.email || "",
-      phone: account.phone || "",
-      status: account.status || "Active",
-    }));
+  return [];
 }
 
 function mergeDirectoryRows(savedRows, defaultRows) {
@@ -1397,17 +1222,11 @@ function CourseTAsModal({ theme, course, tas, onClose, onAssign }) {
 
 function StudentDetailsModal({ theme, student, activities, onClose }) {
   const isDark = theme === "dark";
-  const isMainDemoStudent =
-    normalizeToken(student.id) ===
-    normalizeToken(STUDENT_OVERVIEW.profile.rollNo);
-
   const studentActivities = activities.filter((activity) =>
     activityMatchesStudent(activity, student)
   );
 
-  const quizAttempts = isMainDemoStudent
-    ? quizHistoryForStudent(student.id)
-    : [];
+  const quizAttempts = quizHistoryForStudent(student.id);
 
   const innerPanel = isDark
     ? "border-slate-800 bg-slate-900/70"
@@ -1583,7 +1402,7 @@ function StudentDetailsModal({ theme, student, activities, onClose }) {
               </h3>
 
               <div className="grid gap-3 md:grid-cols-2">
-                {(STUDENT_OVERVIEW.projects || []).map((project) => (
+                {(student.projects || []).map((project) => (
                   <article
                     key={project.projectCode}
                     className={`rounded-2xl border p-4 ${innerPanel}`}
@@ -1630,8 +1449,7 @@ function StudentDetailsModal({ theme, student, activities, onClose }) {
                 Policy quiz history
               </h3>
               <p className={`mt-1 text-xs ${mutedClasses(isDark)}`}>
-                Sample quiz status:{" "}
-                {STUDENT_OVERVIEW.quiz?.status || "Not recorded"}
+                Sample quiz status: Not recorded
               </p>
 
               {quizAttempts.length > 0 ? (
@@ -1790,8 +1608,82 @@ export default function AdminDashboard({ user, theme = "light" }) {
 
   const pageDetails = PAGE_DETAILS[page] || PAGE_DETAILS.overview;
 
-  const students = useMemo(() => makeDemoStudents(), []);
-  const courses = COURSE_CATALOG;
+  const [students, setStudents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const courses = useMemo(() => {
+    const map = new Map();
+    for (const ta of directory.tas) {
+      if (ta.courseCode && !map.has(ta.courseCode)) {
+        map.set(ta.courseCode, {
+          code: ta.courseCode,
+          name: ta.courseName || ta.courseCode,
+          credits: null,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code));
+  }, [directory.tas]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+
+    Promise.all([
+      apiRequest("/admin/students"),
+      apiRequest("/admin/tas"),
+      apiRequest("/admin/admins"),
+    ])
+      .then(([studentsRes, tasRes, adminsRes]) => {
+        if (cancelled) return;
+
+        const apiStudents = (studentsRes.students || []).map((s) => ({
+          id: s.roll_no,
+          rollNo: s.roll_no,
+          name: s.name || s.roll_no,
+          email: s.email || "",
+          phone: s.phone || "",
+          academicLevel: s.level || "",
+          currentTerm: s.level_start_term || s.admission_term || "",
+          overallRisk: normalizeRisk(s.risk),
+          riskReason: s.risk_information?.status || "",
+          courses: [],
+        }));
+
+        const apiTas = (tasRes.tas || []).map((t) => ({
+          id: t.roll_no,
+          name: t.name,
+          email: t.email || "",
+          phone: t.phone || "",
+          courseCode: t.course_code || "",
+          courseName: t.course_code || "Unassigned",
+          status: "Active",
+        }));
+
+        const apiAdmins = (adminsRes.admins || []).map((a) => ({
+          id: a.login_id,
+          adminId: a.admin_id,
+          name: a.name,
+          email: a.email || "",
+          phone: a.phone || "",
+          status: "Active",
+        }));
+
+        setStudents(apiStudents);
+        setDirectory({ tas: apiTas, admins: apiAdmins });
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message || "Could not load admin data.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const activeTAs = directory.tas.filter(isActive);
   const activeAdmins = directory.admins.filter(isActive);
@@ -1896,21 +1788,31 @@ export default function AdminDashboard({ user, theme = "light" }) {
   const riskCounts = useMemo(() => {
     const counts = { High: 0, Moderate: 0, Low: 0 };
 
-    allCourseRecords.forEach((record) => {
-      counts[record.risk] += 1;
-    });
+    if (allCourseRecords.length > 0) {
+      allCourseRecords.forEach((record) => {
+        counts[record.risk] += 1;
+      });
+    } else {
+      students.forEach((student) => {
+        if (counts[student.overallRisk] !== undefined) {
+          counts[student.overallRisk] += 1;
+        }
+      });
+    }
 
     return counts;
-  }, [allCourseRecords]);
+  }, [allCourseRecords, students]);
 
   const highRiskStudentCount = useMemo(
     () =>
-      new Set(
-        allCourseRecords
-          .filter((record) => record.risk === "High")
-          .map((record) => record.student.id)
-      ).size,
-    [allCourseRecords]
+      allCourseRecords.length > 0
+        ? new Set(
+            allCourseRecords
+              .filter((record) => record.risk === "High")
+              .map((record) => record.student.id)
+          ).size
+        : students.filter((student) => student.overallRisk === "High").length,
+    [allCourseRecords, students]
   );
 
   const filteredStudents = useMemo(() => {
@@ -1932,9 +1834,11 @@ export default function AdminDashboard({ user, theme = "light" }) {
 
       const matchesRisk =
         studentRiskFilter === "All" ||
-        student.courses.some(
-          (course) => normalizeRisk(course.riskLevel) === studentRiskFilter
-        );
+        (student.courses.length > 0
+          ? student.courses.some(
+              (course) => normalizeRisk(course.riskLevel) === studentRiskFilter
+            )
+          : student.overallRisk === studentRiskFilter);
 
       const matchesCourse =
         studentCourseFilter === "All" ||
@@ -2091,7 +1995,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
     }
   }
 
-  function handleSaveTA(values) {
+  async function handleSaveTA(values) {
     const normalizedEmail = normalizeToken(values.email);
     const normalizedId = normalizeToken(values.id);
 
@@ -2131,20 +2035,21 @@ export default function AdminDashboard({ user, theme = "light" }) {
 
     const courseName = courseNameFor(values.courseCode);
 
-    const accountResult = saveDemoStaffAccount({
-      role: "ta",
-      id: values.id,
-      name: values.name,
-      email: normalizedEmail,
-      password: values.password || undefined,
-      courseCode: values.courseCode,
-      courseName,
-      title: `Teaching Assistant · ${values.courseCode}`,
-      status: "Active",
-    });
-
-    if (!accountResult.ok) {
-      return { ok: false, error: accountResult.error };
+    if (!existing) {
+      try {
+        await apiRequest("/admin/tas", {
+          method: "POST",
+          body: JSON.stringify({
+            roll_no: values.id,
+            name: values.name,
+            email: normalizedEmail,
+            password: values.password,
+            course_code: values.courseCode,
+          }),
+        });
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
     }
 
     const nextRecord = {
@@ -2190,44 +2095,40 @@ export default function AdminDashboard({ user, theme = "light" }) {
     return { ok: true };
   }
 
-  function handleRemoveTA() {
+  async function handleRemoveTA() {
     if (!taToRemove) return;
 
     const previousCourse = taToRemove.courseCode
       ? `${taToRemove.courseCode} ${taToRemove.courseName || ""}`.trim()
       : "No course assigned";
 
-    setDemoStaffAccountStatus("ta", taToRemove.id, "Inactive", {
-      courseCode: "",
-      courseName: "",
-      title: "Teaching Assistant · Inactive",
-    });
+    try {
+      await apiRequest(`/admin/tas/${encodeURIComponent(taToRemove.id)}`, {
+        method: "DELETE",
+      });
+    } catch (err) {
+      showNotice(err.message);
+      return;
+    }
 
     setDirectory((current) => ({
       ...current,
-      tas: current.tas.map((ta) =>
-        normalizeToken(ta.id) === normalizeToken(taToRemove.id)
-          ? {
-              ...ta,
-              status: "Inactive",
-              courseCode: "",
-              courseName: "",
-            }
-          : ta
+      tas: current.tas.filter(
+        (ta) => normalizeToken(ta.id) !== normalizeToken(taToRemove.id)
       ),
     }));
 
     addAuditEntry(
-      "TA unassigned and deactivated",
+      "TA unassigned and removed",
       taToRemove.name,
-      `${taToRemove.id} · Previous assignment: ${previousCourse}. Existing support history is retained.`
+      `${taToRemove.id} · Previous assignment: ${previousCourse}.`
     );
 
     setTAToRemove(null);
-    showNotice("TA marked inactive. The record and history were retained.");
+    showNotice("TA removed.");
   }
 
-  function handleAddAdmin(values) {
+  async function handleAddAdmin(values) {
     const email = normalizeToken(values.email);
     const id = cleanString(values.id);
 
@@ -2252,24 +2153,27 @@ export default function AdminDashboard({ user, theme = "light" }) {
       };
     }
 
-    const accountResult = saveDemoStaffAccount({
-      role: "admin",
-      id,
-      name: values.name,
-      email,
-      password: values.password,
-      title: "Programme Administrator",
-      status: "Active",
-    });
-
-    if (!accountResult.ok) {
-      return { ok: false, error: accountResult.error };
+    let createdAdmin = null;
+    try {
+      const res = await apiRequest("/admin/admins", {
+        method: "POST",
+        body: JSON.stringify({
+          login_id: id,
+          name: values.name,
+          email,
+          password: values.password,
+        }),
+      });
+      createdAdmin = res.admin;
+    } catch (err) {
+      return { ok: false, error: err.message };
     }
 
     const record = {
-      id,
-      name: values.name,
-      email,
+      id: createdAdmin?.login_id || id,
+      adminId: createdAdmin?.admin_id,
+      name: createdAdmin?.name || values.name,
+      email: createdAdmin?.email || email,
       status: "Active",
     };
 
@@ -2279,18 +2183,18 @@ export default function AdminDashboard({ user, theme = "light" }) {
     }));
 
     addAuditEntry(
-      "Admin added to demo directory",
+      "Admin added",
       values.name,
       `${id} · ${email}`
     );
 
     setAdminModalOpen(false);
-    showNotice("Admin account and directory record added.");
+    showNotice("Admin account added.");
 
     return { ok: true };
   }
 
-  function handleToggleAdmin(admin) {
+  async function handleToggleAdmin(admin) {
     if (isActive(admin)) {
       if (normalizeToken(admin.id) === normalizeToken(user?.id)) {
         showNotice("You cannot deactivate the admin account currently in use.");
@@ -2301,20 +2205,20 @@ export default function AdminDashboard({ user, theme = "light" }) {
         showNotice("The last active admin cannot be deactivated.");
         return;
       }
+
+      if (admin.adminId) {
+        try {
+          await apiRequest(`/admin/admins/${admin.adminId}`, {
+            method: "DELETE",
+          });
+        } catch (err) {
+          showNotice(err.message);
+          return;
+        }
+      }
     }
 
     const nextStatus = isActive(admin) ? "Inactive" : "Active";
-
-    const accountResult = setDemoStaffAccountStatus(
-      "admin",
-      admin.id,
-      nextStatus
-    );
-
-    if (!accountResult.ok) {
-      showNotice(accountResult.error);
-      return;
-    }
 
     setDirectory((current) => ({
       ...current,
@@ -2327,8 +2231,8 @@ export default function AdminDashboard({ user, theme = "light" }) {
 
     addAuditEntry(
       nextStatus === "Inactive"
-        ? "Admin deactivated in demo directory"
-        : "Admin reactivated in demo directory",
+        ? "Admin deactivated"
+        : "Admin reactivated",
       admin.name,
       `${admin.id} · ${admin.email}`
     );
@@ -2346,6 +2250,9 @@ export default function AdminDashboard({ user, theme = "light" }) {
   const tableRowClass = isDark
     ? "border-slate-800 hover:bg-slate-800/40"
     : "border-slate-100 hover:bg-slate-50";
+
+  if (loading) return <p className="p-6 text-sm text-slate-500">Loading...</p>;
+  if (error) return <p className="p-6 text-sm text-rose-600">{error}</p>;
 
   return (
     <>
@@ -2765,23 +2672,30 @@ export default function AdminDashboard({ user, theme = "light" }) {
 
                         <td className="px-5 py-4">
                           <div className="flex max-w-[520px] flex-wrap gap-2">
-                            {student.courses.map((course) => (
-                              <span
-                                key={`${student.id}-${course.code}`}
-                                className={`inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold ${
-                                  isDark
-                                    ? "border-slate-700 bg-slate-950/70 text-slate-200"
-                                    : "border-slate-200 bg-white text-slate-700"
-                                }`}
-                                title={course.name}
-                              >
-                                {course.code}
-                                <RiskBadge
-                                  risk={course.riskLevel}
-                                  isDark={isDark}
-                                />
-                              </span>
-                            ))}
+                            {student.courses.length > 0 ? (
+                              student.courses.map((course) => (
+                                <span
+                                  key={`${student.id}-${course.code}`}
+                                  className={`inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold ${
+                                    isDark
+                                      ? "border-slate-700 bg-slate-950/70 text-slate-200"
+                                      : "border-slate-200 bg-white text-slate-700"
+                                  }`}
+                                  title={course.name}
+                                >
+                                  {course.code}
+                                  <RiskBadge
+                                    risk={course.riskLevel}
+                                    isDark={isDark}
+                                  />
+                                </span>
+                              ))
+                            ) : (
+                              <RiskBadge
+                                risk={student.overallRisk}
+                                isDark={isDark}
+                              />
+                            )}
                           </div>
                         </td>
 

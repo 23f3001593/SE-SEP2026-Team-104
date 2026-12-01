@@ -16,10 +16,14 @@ import {
   UsersRound,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
-import {
-  DEMO_ACCOUNTS,
-  INSTITUTE_EMAIL_DOMAIN,
-} from "../data/mockData";
+import { INSTITUTE_EMAIL_DOMAIN } from "../data/mockData";
+
+// Demo fill accounts — frontend-only, not used for real auth
+const DEMO_ACCOUNTS = [
+  { role: "student", id: "ROLL-DEMO-01", password: "Student@123" },
+  { role: "ta",      id: "TA-DEMO-01",  password: "TA@123" },
+  { role: "admin",   id: "ADMIN-DEMO-01", password: "Admin@123" },
+];
 
 const ROLE_OPTIONS = [
   { value: "student", label: "Student", icon: GraduationCap },

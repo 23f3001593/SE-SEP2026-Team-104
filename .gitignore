@@ -44,3 +44,5 @@ __pycache__/
 
 # Authentication session cookies
 *_cookies.txt
+instance/
+*.db

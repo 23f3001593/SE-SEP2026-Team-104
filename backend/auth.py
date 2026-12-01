@@ -198,7 +198,7 @@ def register_student():
         name=name,
         email=email,
         phone=phone,
-        password_hash=generate_password_hash(password),
+        password_hash=generate_password_hash(password, method="pbkdf2:sha256"),
         level="F",
         risk=None,
         courses_completed=0,
@@ -300,7 +300,7 @@ def change_password():
             "message": "New password must be different"
         }), 400
 
-    user.password_hash = generate_password_hash(new_password)
+    user.password_hash = generate_password_hash(new_password, method="pbkdf2:sha256")
     db.session.commit()
 
     return jsonify({

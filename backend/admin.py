@@ -151,7 +151,7 @@ def add_admin():
         name=name,
         email=email,
         phone=phone,
-        password_hash=generate_password_hash(password)
+        password_hash=generate_password_hash(password, method="pbkdf2:sha256")
     )
 
     try:
@@ -287,7 +287,7 @@ def add_ta():
             name=name,
             email=email,
             phone=phone,
-            password_hash=generate_password_hash(password)
+            password_hash=generate_password_hash(password, method="pbkdf2:sha256")
         )
 
         db.session.add(student)
@@ -297,7 +297,7 @@ def add_ta():
         name=name,
         email=email,
         phone=phone,
-        password_hash=generate_password_hash(password),
+        password_hash=generate_password_hash(password, method="pbkdf2:sha256"),
         course_code=course_code
     )
 
@@ -498,7 +498,7 @@ def change_admin_password():
         }), 400
 
     admin.password_hash = generate_password_hash(
-        new_password
+        new_password, method="pbkdf2:sha256"
     )
 
     db.session.commit()

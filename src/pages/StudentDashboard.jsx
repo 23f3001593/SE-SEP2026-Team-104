@@ -19,7 +19,6 @@ import {
 import { apiRequest } from "../api.js";
 import {
   DEMO_POLICY_QUIZ,
-  STUDENT_OVERVIEW,
 } from "../data/mockData";
 
 const ASSESSMENTS = [
@@ -665,7 +664,10 @@ function ProfileHero({ user, student, riskInfo, isDark }) {
           </div>
 
           <p className="mt-3 text-xs leading-5 text-white/80">
-            {riskInfo?.message || "Risk information is not available from the backend."}
+            {riskInfo?.message ||
+              (riskInfo?.status === "calculated"
+                ? "Calculated from your academic progress."
+                : "Risk information is not available from the backend.")}
           </p>
         </div>
       </div>
@@ -811,7 +813,7 @@ function OverviewPage({
   dashboardLoading,
   dashboardError,
 }) {
-  const data = STUDENT_OVERVIEW;
+  const data = { alerts: [] }; // alerts come from backend risk_information
 
   const student = profileData ?? dashboardData?.student ?? {};
   const summary = dashboardData?.academic_summary ?? {};
