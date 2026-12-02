@@ -7,14 +7,19 @@ os.environ["FLASK_SECRET_KEY"] = "pytest-only-secret"
 from app import app
 from models import (
     db,
+    Admin,
     Student,
+    TA,
     Course,
     AcademicTerm,
     CourseEnrollment,
     TermProgressCourse
 )
 from sqlalchemy.exc import IntegrityError
-from werkzeug.security import check_password_hash
+from werkzeug.security import (
+    check_password_hash,
+    generate_password_hash
+)
 
 
 @pytest.fixture(autouse=True)
@@ -262,3 +267,163 @@ def test_invalid_course_progress(academic_data, percentage):
         db.session.commit()
 
     db.session.rollback()
+
+
+    from models import Admin, TA
+from werkzeug.security import generate_password_hash
+
+
+@pytest.fixture
+def role_accounts():
+    password = "Test@12345"
+    password_hash = generate_password_hash(
+        password, method="pbkdf2:sha256"
+    )
+
+    admin = Admin(
+        login_id="TEST-ADMIN",
+        name="Test Admin",
+        email="admin@example.com",
+        password_hash=password_hash
+    )
+
+    student = Student(
+        roll_no="TEST-STUDENT",
+        name="Test Student",
+        email="student@example.com",
+        password_hash=password_hash,
+        level="F"
+    )
+
+    db.session.add_all([admin, student])
+    db.session.commit()
+
+    ta = TA(
+        roll_no="TEST-STUDENT",
+        name="Test TA",
+        email="ta@example.com",
+        password_hash=password_hash,
+        status="Active"
+    )
+
+    db.session.add(ta)
+    db.session.commit()
+
+
+@pytest.mark.parametrize("role, login_id", [
+    ("admin", "TEST-ADMIN"),
+    ("student", "TEST-STUDENT"),
+    ("ta", "TEST-STUDENT")
+])
+def test_role_login_logout(client, role_accounts, role, login_id):
+    response = client.post("/api/login", json={
+        "role": role,
+        "login_id": login_id,
+        "password": "Test@12345"
+    })
+
+    assert response.status_code == 200
+    assert response.get_json()["role"] == role
+
+    response = client.get("/api/me")
+
+    assert response.status_code == 200
+    assert response.get_json()["role"] == role
+
+    response = client.post("/api/logout")
+
+    assert response.status_code == 200
+    assert client.get("/api/me").status_code == 401
+
+
+@pytest.mark.parametrize("role, login_id", [
+    ("admin", "TEST-ADMIN"),
+    ("student", "TEST-STUDENT"),
+    ("ta", "TEST-STUDENT")
+])
+def test_role_password_change(
+    client, role_accounts, role, login_id
+):
+    login_data = {
+        "role": role,
+        "login_id": login_id,
+        "password": "Test@12345"
+    }
+
+    assert client.post(
+        "/api/login", json=login_data
+    ).status_code == 200
+
+    response = client.put("/api/change-password", json={
+        "current_password": "Test@12345",
+        "new_password": "NewTest@12345"
+    })
+
+    assert response.status_code == 200
+
+    client.post("/api/logout")
+
+    assert client.post(
+        "/api/login", json=login_data
+    ).status_code == 401
+
+    login_data["password"] = "NewTest@12345"
+
+    assert client.post(
+        "/api/login", json=login_data
+    ).status_code == 200
+
+
+@pytest.mark.parametrize("role", ["admin", "ta"])
+def test_non_student_registration(client, student_data, role):
+    student_data["role"] = role
+
+    response = client.post("/api/register", json=student_data)
+
+    assert response.status_code == 403
+    assert Student.query.count() == 0
+
+
+def test_student_cannot_access_admin_dashboard(
+    client, role_accounts
+):
+    client.post("/api/login", json={
+        "role": "student",
+        "login_id": "TEST-STUDENT",
+        "password": "Test@12345"
+    })
+
+    response = client.get("/api/admin/profile")
+
+    assert response.status_code == 403
+
+
+def test_inactive_ta_login(client, role_accounts):
+    ta = db.session.get(TA, "TEST-STUDENT")
+    ta.status = "Inactive"
+    db.session.commit()
+
+    response = client.post("/api/login", json={
+        "role": "ta",
+        "login_id": "TEST-STUDENT",
+        "password": "Test@12345"
+    })
+
+    assert response.status_code == 403
+
+
+def test_inactive_ta_existing_session(client, role_accounts):
+    response = client.post("/api/login", json={
+        "role": "ta",
+        "login_id": "TEST-STUDENT",
+        "password": "Test@12345"
+    })
+
+    assert response.status_code == 200
+
+    ta = db.session.get(TA, "TEST-STUDENT")
+    ta.status = "Inactive"
+    db.session.commit()
+
+    assert client.get("/api/me").status_code == 401
+    assert client.get("/api/ta/profile").status_code == 401

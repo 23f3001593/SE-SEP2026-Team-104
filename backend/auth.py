@@ -1,14 +1,27 @@
-
+import re
 from functools import wraps
 
 from flask import Blueprint, jsonify, request, session
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from models import db, Admin, Student, TA
 
 
 auth_bp = Blueprint("auth", __name__)
+
+
+def find_user(role, login_id):
+    if role == "admin":
+        return Admin.query.filter_by(login_id=login_id).first()
+
+    if role == "student":
+        return db.session.get(Student, login_id)
+
+    if role == "ta":
+        return db.session.get(TA, login_id)
+
+    return None
 
 
 def get_authenticated_user():
@@ -18,42 +31,34 @@ def get_authenticated_user():
     if not login_id or not role:
         return None
 
-    if role == "admin":
-        return Admin.query.filter_by(login_id=login_id).first()
+    user = find_user(role, login_id)
 
-    if role == "student":
-        return Student.query.filter_by(roll_no=login_id).first()
+    if not user:
+        session.clear()
+        return None
 
-    if role == "ta":
-        return TA.query.filter_by(roll_no=login_id).first()
+    if role == "ta" and user.status != "Active":
+        session.clear()
+        return None
 
-    return None
+    return user
 
 
 def role_required(*allowed_roles):
     def decorator(func):
         @wraps(func)
         def wrapper(*args, **kwargs):
-            login_id = session.get("login_id")
-            role = session.get("role")
-
-            if not login_id or not role:
-                return jsonify({
-                    "message": "Not authenticated"
-                }), 401
-
-            if role not in allowed_roles:
-                return jsonify({
-                    "message": "Access denied"
-                }), 403
-
             user = get_authenticated_user()
 
             if not user:
-                session.clear()
                 return jsonify({
                     "message": "Not authenticated"
                 }), 401
+
+            if session.get("role") not in allowed_roles:
+                return jsonify({
+                    "message": "Access denied"
+                }), 403
 
             return func(*args, **kwargs)
 
@@ -71,40 +76,49 @@ def login():
             "message": "Invalid JSON request"
         }), 400
 
-    role = str(data.get("role", "")).strip().lower()
-    login_id = str(data.get("login_id", "")).strip().upper()
+    role = data.get("role")
+    login_id = data.get("login_id")
     password = data.get("password")
 
-    if (
-        not role
-        or not login_id
-        or not isinstance(password, str)
-        or not password
+    if not all(
+        isinstance(value, str) and value.strip()
+        for value in (role, login_id, password)
     ):
         return jsonify({
             "message": "All fields are required"
         }), 400
 
-    if role in ("admin", "administrator"):
-        user = Admin.query.filter_by(login_id=login_id).first()
-        role = "admin"
+    role = role.strip().lower()
+    login_id = login_id.strip().upper()
 
-    elif role == "student":
-        user = Student.query.filter_by(roll_no=login_id).first()
+    role = {
+        "administrator": "admin",
+        "teaching assistant": "ta"
+    }.get(role, role)
 
-    elif role in ("ta", "teaching assistant"):
-        user = TA.query.filter_by(roll_no=login_id).first()
-        role = "ta"
-
-    else:
+    if role not in ("admin", "student", "ta"):
         return jsonify({
             "message": "Invalid role"
         }), 400
 
-    if not user or not check_password_hash(user.password_hash, password):
+    if len(login_id) > 20 or len(password) > 256:
         return jsonify({
             "message": "Invalid login ID or password"
         }), 401
+
+    user = find_user(role, login_id)
+
+    if not user or not check_password_hash(
+        user.password_hash, password
+    ):
+        return jsonify({
+            "message": "Invalid login ID or password"
+        }), 401
+
+    if role == "ta" and user.status != "Active":
+        return jsonify({
+            "message": "TA account is inactive"
+        }), 403
 
     session.clear()
     session["login_id"] = login_id
@@ -126,6 +140,13 @@ def register_student():
         return jsonify({
             "message": "Invalid JSON request"
         }), 400
+
+    role = data.get("role", "student")
+
+    if not isinstance(role, str) or role.strip().lower() != "student":
+        return jsonify({
+            "message": "Only students can self-register"
+        }), 403
 
     required_fields = [
         "roll_no",
@@ -164,56 +185,67 @@ def register_student():
             "message": "Email must not exceed 120 characters"
         }), 400
 
-    if len(phone) > 20:
-        return jsonify({
-            "message": "Phone number must not exceed 20 characters"
-        }), 400
-
-    if len(password) < 8:
-        return jsonify({
-            "message": "Password must contain at least 8 characters"
-        }), 400
-
-    if (
-        email.count("@") != 1
-        or not email.split("@")[0]
-        or "." not in email.split("@")[1]
-    ):
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         return jsonify({
             "message": "Invalid email address"
         }), 400
 
-    if Student.query.filter_by(roll_no=roll_no).first():
+    if len(phone) > 15:
         return jsonify({
-            "message": "Roll number already registered"
-        }), 409
+            "message": "Phone number must not exceed 15 characters"
+        }), 400
 
-    if Student.query.filter_by(email=email).first():
+    if not re.fullmatch(r"\+?[0-9]+", phone):
         return jsonify({
-            "message": "Email already registered"
-        }), 409
+            "message": "Invalid phone number"
+        }), 400
 
-    student = Student(
-        roll_no=roll_no,
-        name=name,
-        email=email,
-        phone=phone,
-        password_hash=generate_password_hash(password, method="pbkdf2:sha256"),
-        level="F",
-        risk=None,
-        courses_completed=0,
-        projects_completed=0
-    )
+    if len(password) < 8 or len(password) > 256:
+        return jsonify({
+            "message": "Password must contain 8 to 256 characters"
+        }), 400
 
     try:
+        if db.session.get(Student, roll_no):
+            return jsonify({
+                "message": "Roll number already registered"
+            }), 409
+
+        if Student.query.filter_by(email=email).first():
+            return jsonify({
+                "message": "Email already registered"
+            }), 409
+
+        student = Student(
+            roll_no=roll_no,
+            name=name,
+            email=email,
+            phone=phone,
+            password_hash=generate_password_hash(
+                password, method="pbkdf2:sha256"
+            ),
+            level="F",
+            risk="Insufficient data",
+            courses_completed=0,
+            projects_completed=0
+        )
+
         db.session.add(student)
         db.session.commit()
 
     except IntegrityError:
         db.session.rollback()
+
         return jsonify({
             "message": "Student account already exists"
         }), 409
+
+    except SQLAlchemyError:
+        db.session.rollback()
+
+        return jsonify({
+            "message": "Unable to register student"
+        }), 500
 
     return jsonify({
         "message": "Student registered successfully",
@@ -227,26 +259,13 @@ def register_student():
 
 
 @auth_bp.route("/me", methods=["GET"])
+@role_required("admin", "student", "ta")
 def current_user():
-    login_id = session.get("login_id")
-    role = session.get("role")
-
-    if not login_id or not role:
-        return jsonify({
-            "message": "Not authenticated"
-        }), 401
-
     user = get_authenticated_user()
 
-    if not user:
-        session.clear()
-        return jsonify({
-            "message": "Not authenticated"
-        }), 401
-
     return jsonify({
-        "login_id": login_id,
-        "role": role,
+        "login_id": session["login_id"],
+        "role": session["role"],
         "name": user.name
     }), 200
 
@@ -273,24 +292,24 @@ def change_password():
     current_password = data.get("current_password")
     new_password = data.get("new_password")
 
-    if (
-        not isinstance(current_password, str)
-        or not current_password
-        or not isinstance(new_password, str)
-        or not new_password
+    if not all(
+        isinstance(value, str) and value
+        for value in (current_password, new_password)
     ):
         return jsonify({
             "message": "Current and new passwords are required"
         }), 400
 
-    if len(new_password) < 8:
+    if len(new_password) < 8 or len(new_password) > 256:
         return jsonify({
-            "message": "New password must contain at least 8 characters"
+            "message": "New password must contain 8 to 256 characters"
         }), 400
 
     user = get_authenticated_user()
 
-    if not check_password_hash(user.password_hash, current_password):
+    if not check_password_hash(
+        user.password_hash, current_password
+    ):
         return jsonify({
             "message": "Current password is incorrect"
         }), 401
@@ -300,8 +319,19 @@ def change_password():
             "message": "New password must be different"
         }), 400
 
-    user.password_hash = generate_password_hash(new_password, method="pbkdf2:sha256")
-    db.session.commit()
+    try:
+        user.password_hash = generate_password_hash(
+            new_password, method="pbkdf2:sha256"
+        )
+
+        db.session.commit()
+
+    except SQLAlchemyError:
+        db.session.rollback()
+
+        return jsonify({
+            "message": "Unable to change password"
+        }), 500
 
     return jsonify({
         "message": "Password changed successfully"
