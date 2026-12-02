@@ -19,6 +19,9 @@ from models import (
 )
 from risk import get_student_risk_info, get_current_term, term_index
 
+from notification import generate_student_notifications
+from sqlalchemy.exc import SQLAlchemyError
+
 
 student_bp = Blueprint("student", __name__)
 
@@ -402,6 +405,13 @@ def student_dashboard():
 
     completed_courses = student.courses_completed or 0
     completed_projects = student.projects_completed or 0
+
+    try:
+        generate_student_notifications(student)
+        db.session.commit()
+
+    except SQLAlchemyError:
+        db.session.rollback()
 
     notifications = get_notifications(roll_no)
 

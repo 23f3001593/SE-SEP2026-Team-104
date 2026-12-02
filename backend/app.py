@@ -10,6 +10,7 @@ from admin import admin_bp
 from ta import ta_bp
 from student import student_bp
 from quiz import quiz_bp
+from notification import notification_bp
 
 
 load_dotenv()
@@ -33,6 +34,7 @@ app.register_blueprint(admin_bp, url_prefix="/api/admin")
 app.register_blueprint(ta_bp, url_prefix="/api/ta")
 app.register_blueprint(student_bp, url_prefix="/api/student")
 app.register_blueprint(quiz_bp, url_prefix="/api")
+app.register_blueprint(notification_bp, url_prefix="/api")
 
 
 @app.route("/", methods=["GET"])

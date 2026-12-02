@@ -1,4 +1,5 @@
 from flask import Blueprint, jsonify, request, session
+from datetime import datetime, timezone
 
 from auth import role_required
 from models import (
@@ -217,6 +218,21 @@ def get_authorized_support_records(ta, roll_no):
         or record.project_enrollment_id in project_ids
     ]
 
+def parse_follow_up(value):
+    if value is None:
+        return None
+
+    if not isinstance(value, str):
+        raise ValueError("Invalid follow-up date")
+
+    result = datetime.fromisoformat(
+        value.replace("Z", "+00:00")
+    )
+
+    if result.tzinfo is None:
+        raise ValueError("Follow-up date requires timezone")
+
+    return result.astimezone(timezone.utc)
 
 @ta_bp.route("/profile", methods=["GET"])
 @role_required("ta")
@@ -551,6 +567,16 @@ def student_support(roll_no):
             "message": "Invalid support information"
         }), 400
 
+    try:
+        follow_up_at = parse_follow_up(
+            data.get("follow_up_at")
+        )
+
+    except (ValueError, OverflowError):
+        return jsonify({
+            "message": "Invalid follow-up date"
+        }), 400
+    
     record = SupportHistory(
         roll_no=roll_no,
         ta_id=ta.roll_no,
@@ -560,7 +586,8 @@ def student_support(roll_no):
         issue=issue.strip(),
         action_taken=action,
         recommendation=recommendation,
-        status="Open"
+        status="Open",
+        follow_up_at=follow_up_at
     )
 
     db.session.add(record)
@@ -613,6 +640,17 @@ def update_support(support_id):
             "message": "Invalid support status"
         }), 400
 
+    if "follow_up_at" in data:
+        try:
+            record.follow_up_at = parse_follow_up(
+                data["follow_up_at"]
+            )
+
+        except (ValueError, OverflowError):
+            return jsonify({
+                "message": "Invalid follow-up date"
+            }), 400
+                
     for field in ("action_taken", "recommendation"):
         if field in data and not isinstance(data[field], str):
             return jsonify({
