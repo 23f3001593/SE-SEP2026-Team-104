@@ -1,83 +1,109 @@
-
 from flask import Blueprint, jsonify, request, session
-from sqlalchemy import or_
 
 from auth import role_required
 from models import (
+    db,
     TA,
     Student,
-    StudentProgress,
-    TermProgressCourse,
     Course,
     Project,
+    AcademicTerm,
+    CourseEnrollment,
+    ProjectEnrollment,
+    TACourseAssignment,
+    TAProjectAssignment,
+    SupportHistory,
+    utc_now
 )
 from risk import get_student_risk_info
+from student import (
+    get_current_term_record,
+    course_to_dict,
+    project_to_dict,
+    course_enrollment_to_dict,
+    project_enrollment_to_dict,
+    format_date
+)
 
 
 ta_bp = Blueprint("ta", __name__)
 
 
-# --------------------------------------------------
-# Helper Functions
-# --------------------------------------------------
-
 def get_current_ta():
-    return TA.query.filter_by(
-        roll_no=session["login_id"]
-    ).first()
+    return db.session.get(TA, session["login_id"])
 
 
-def student_to_dict(student):
-    risk_info = get_student_risk_info(student)
+def get_course_assignments(ta):
+    term = get_current_term_record()
 
-    return {
-        "roll_no": student.roll_no,
-        "name": student.name,
-        "email": student.email,
-        "level": student.level,
-        "risk": risk_info["risk_level"],
-        "risk_information": risk_info,
-        "courses_completed": student.courses_completed or 0,
-        "projects_completed": student.projects_completed or 0,
-    }
+    if not term:
+        return []
+
+    return TACourseAssignment.query.filter_by(
+        ta_id=ta.roll_no,
+        term_id=term.term_id,
+        is_active=True
+    ).all()
 
 
-def get_assigned_student_roll_numbers(course_code):
-    if not course_code:
-        return set()
+def get_project_assignments(ta):
+    term = get_current_term_record()
 
-    selected = StudentProgress.query.filter(
-        or_(
-            StudentProgress.t1c1 == course_code,
-            StudentProgress.t1c2 == course_code,
-            StudentProgress.t1c3 == course_code,
-            StudentProgress.t1c4 == course_code,
+    if not term:
+        return []
+
+    return TAProjectAssignment.query.filter_by(
+        ta_id=ta.roll_no,
+        term_id=term.term_id,
+        is_active=True
+    ).all()
+
+
+def get_assigned_course_enrollments(ta, roll_no=None):
+    records = []
+
+    for assignment in get_course_assignments(ta):
+        query = CourseEnrollment.query.filter_by(
+            course_code=assignment.course_code,
+            term_id=assignment.term_id,
+            status="Enrolled"
         )
-    ).all()
 
-    progress_records = TermProgressCourse.query.filter_by(
-        course_code=course_code
-    ).all()
+        if roll_no:
+            query = query.filter_by(roll_no=roll_no)
 
+        records.extend(query.all())
+
+    return records
+
+
+def get_assigned_project_enrollments(ta, roll_no=None):
+    records = []
+
+    for assignment in get_project_assignments(ta):
+        query = ProjectEnrollment.query.filter_by(
+            project_code=assignment.project_code,
+            term_id=assignment.term_id,
+            status="Enrolled"
+        )
+
+        if roll_no:
+            query = query.filter_by(roll_no=roll_no)
+
+        records.extend(query.all())
+
+    return records
+
+
+def get_assigned_students(ta):
     roll_numbers = {
         record.roll_no
-        for record in selected
+        for record in get_assigned_course_enrollments(ta)
     }
 
     roll_numbers.update(
         record.roll_no
-        for record in progress_records
-    )
-
-    return roll_numbers
-
-
-def get_assigned_students(ta):
-    if not ta.course_code:
-        return []
-
-    roll_numbers = get_assigned_student_roll_numbers(
-        ta.course_code
+        for record in get_assigned_project_enrollments(ta)
     )
 
     if not roll_numbers:
@@ -89,106 +115,134 @@ def get_assigned_students(ta):
 
 
 def get_authorized_student(ta, roll_no):
-    if not ta.course_code:
-        return None
-
     roll_no = roll_no.strip().upper()
 
-    assigned_roll_numbers = get_assigned_student_roll_numbers(
-        ta.course_code
-    )
+    courses = get_assigned_course_enrollments(ta, roll_no)
+    projects = get_assigned_project_enrollments(ta, roll_no)
 
-    if roll_no not in assigned_roll_numbers:
+    if not courses and not projects:
         return None
 
-    return Student.query.filter_by(
-        roll_no=roll_no
-    ).first()
+    return db.session.get(Student, roll_no)
 
 
-def get_student_progress(roll_no, course_code):
-    progress = StudentProgress.query.filter_by(
-        roll_no=roll_no
-    ).first()
-
-    selected_courses = []
-    selected_projects = []
-
-    if progress:
-        selected_courses = [
-            getattr(progress, f"t1c{i}")
-            for i in range(1, 5)
-            if getattr(progress, f"t1c{i}") is not None
-        ]
-
-        selected_projects = [
-            getattr(progress, f"t1p{i}")
-            for i in range(1, 5)
-            if getattr(progress, f"t1p{i}") is not None
-        ]
-
-    course_record = TermProgressCourse.query.filter_by(
-        roll_no=roll_no,
-        course_code=course_code
-    ).first()
-
-    course_progress = None
-
-    if course_record:
-        course_progress = {
-            "course_code": course_record.course_code,
-            "gaa_score": (
-                float(course_record.gaa_score)
-                if course_record.gaa_score is not None
-                else None
-            ),
-            "end_sem_eligibility": course_record.end_sem_eligibility,
-            "oppe_eligibility": course_record.oppe_eligibility,
-            "et_score": (
-                float(course_record.et_score)
-                if course_record.et_score is not None
-                else None
-            ),
-            "oppe1_score": (
-                float(course_record.oppe1_score)
-                if course_record.oppe1_score is not None
-                else None
-            ),
-            "oppe2_score": (
-                float(course_record.oppe2_score)
-                if course_record.oppe2_score is not None
-                else None
-            ),
-        }
+def student_to_dict(student):
+    risk_info = get_student_risk_info(student)
 
     return {
-        "selected_courses": selected_courses,
-        "selected_projects": selected_projects,
-        "assigned_course_progress": course_progress,
+        "roll_no": student.roll_no,
+        "name": student.name,
+        "email": student.email,
+        "phone": student.phone,
+        "level": student.level,
+        "admission_term": student.admission_term,
+        "level_start_term": student.level_start_term,
+        "risk": risk_info["risk_level"],
+        "risk_information": risk_info,
+        "courses_completed": student.courses_completed or 0,
+        "projects_completed": student.projects_completed or 0
     }
 
 
-# --------------------------------------------------
-# TA Profile
-# --------------------------------------------------
+def get_student_progress(ta, roll_no):
+    courses = [
+        course_enrollment_to_dict(record)
+        for record in get_assigned_course_enrollments(
+            ta, roll_no
+        )
+    ]
+
+    projects = [
+        project_enrollment_to_dict(record)
+        for record in get_assigned_project_enrollments(
+            ta, roll_no
+        )
+    ]
+
+    return {
+        "selected_courses": [
+            course["course_code"] for course in courses
+        ],
+        "selected_projects": [
+            project["project_code"] for project in projects
+        ],
+        "assigned_course_progress": (
+            courses[0] if courses else None
+        ),
+        "assigned_courses": courses,
+        "assigned_projects": projects
+    }
+
+
+def support_to_dict(record):
+    return {
+        "support_id": record.support_id,
+        "roll_no": record.roll_no,
+        "ta_id": record.ta_id,
+        "ta_name": record.ta_name,
+        "course_enrollment_id": record.course_enrollment_id,
+        "project_enrollment_id": record.project_enrollment_id,
+        "issue": record.issue,
+        "action_taken": record.action_taken,
+        "recommendation": record.recommendation,
+        "status": record.status,
+        "created_at": format_date(record.created_at),
+        "follow_up_at": format_date(record.follow_up_at),
+        "resolved_at": format_date(record.resolved_at)
+    }
+
+
+def get_authorized_support_records(ta, roll_no):
+    course_ids = {
+        record.enrollment_id
+        for record in get_assigned_course_enrollments(
+            ta, roll_no
+        )
+    }
+
+    project_ids = {
+        record.enrollment_id
+        for record in get_assigned_project_enrollments(
+            ta, roll_no
+        )
+    }
+
+    records = SupportHistory.query.filter_by(
+        roll_no=roll_no
+    ).order_by(SupportHistory.created_at.desc()).all()
+
+    return [
+        record for record in records
+        if record.course_enrollment_id in course_ids
+        or record.project_enrollment_id in project_ids
+    ]
+
 
 @ta_bp.route("/profile", methods=["GET"])
 @role_required("ta")
 def ta_profile():
     ta = get_current_ta()
 
+    courses = get_course_assignments(ta)
+    projects = get_project_assignments(ta)
+
     return jsonify({
         "roll_no": ta.roll_no,
         "name": ta.name,
         "email": ta.email,
         "phone": ta.phone,
-        "course_code": ta.course_code,
+        "status": ta.status,
+        "course_code": (
+            courses[0].course_code if courses else None
+        ),
+        "assigned_course_codes": [
+            record.course_code for record in courses
+        ],
+        "assigned_project_codes": [
+            record.project_code for record in projects
+        ]
     }), 200
 
-
-# --------------------------------------------------
-# View Assigned-Course Students
-# --------------------------------------------------
 
 @ta_bp.route("/students", methods=["GET"])
 @role_required("ta")
@@ -198,93 +252,123 @@ def get_students():
 
     level = request.args.get("level", "").strip().upper()
     risk = request.args.get("risk", "").strip().lower()
+    search = request.args.get("search", "").strip().lower()
+
+    course_code = request.args.get(
+        "course_code", ""
+    ).strip().upper()
+
+    project_code = request.args.get(
+        "project_code", ""
+    ).strip().upper()
 
     if level and level not in ("F", "D"):
         return jsonify({
-            "message": "Invalid level. Use F or D"
+            "message": "Invalid academic level"
         }), 400
 
-    if risk and risk not in ("low", "medium", "high"):
+    if risk and risk not in (
+        "low", "medium", "high", "insufficient data"
+    ):
         return jsonify({
-            "message": "Invalid risk level. Use Low, Medium or High"
+            "message": "Invalid risk level"
         }), 400
+
+    if course_code:
+        roll_numbers = {
+            record.roll_no
+            for record in get_assigned_course_enrollments(ta)
+            if record.course_code == course_code
+        }
+
+        students = [
+            student for student in students
+            if student.roll_no in roll_numbers
+        ]
+
+    if project_code:
+        roll_numbers = {
+            record.roll_no
+            for record in get_assigned_project_enrollments(ta)
+            if record.project_code == project_code
+        }
+
+        students = [
+            student for student in students
+            if student.roll_no in roll_numbers
+        ]
 
     if level:
         students = [
-            student
-            for student in students
-            if (student.level or "").strip().upper() == level
+            student for student in students
+            if student.level == level
         ]
 
-    if risk:
+    if search:
         students = [
-            student
-            for student in students
-            if (
-                get_student_risk_info(student)["risk_level"] or ""
-            ).lower() == risk
+            student for student in students
+            if any(
+                search in (value or "").lower()
+                for value in (
+                    student.name,
+                    student.roll_no,
+                    student.email
+                )
+            )
         ]
 
-    return jsonify([
+    results = [
         student_to_dict(student)
         for student in students
-    ]), 200
+    ]
 
+    if risk:
+        results = [
+            student for student in results
+            if student["risk"].lower() == risk
+        ]
 
-# --------------------------------------------------
-# View At-Risk Students in Assigned Course
-# --------------------------------------------------
+    return jsonify(results), 200
+
 
 @ta_bp.route("/students/at-risk", methods=["GET"])
 @role_required("ta")
 def get_at_risk_students():
     ta = get_current_ta()
-    students = get_assigned_students(ta)
-
-    at_risk_students = [
-        student
-        for student in students
-        if get_student_risk_info(student)["risk_level"] == "High"
-    ]
 
     return jsonify([
         student_to_dict(student)
-        for student in at_risk_students
+        for student in get_assigned_students(ta)
+        if get_student_risk_info(student)["risk_level"] == "High"
     ]), 200
 
-
-# --------------------------------------------------
-# View Individual Student
-# --------------------------------------------------
 
 @ta_bp.route("/students/<string:roll_no>", methods=["GET"])
 @role_required("ta")
 def get_student_details(roll_no):
     ta = get_current_ta()
-
-    student = get_authorized_student(
-        ta,
-        roll_no
-    )
+    student = get_authorized_student(ta, roll_no)
 
     if not student:
         return jsonify({
-            "message": "Student not found in assigned course"
+            "message": "Student not found in assigned courses or projects"
         }), 404
 
     result = student_to_dict(student)
 
     result["progress"] = get_student_progress(
-        student.roll_no,
-        ta.course_code
+        ta, student.roll_no
     )
+
+    result["support_history"] = [
+        support_to_dict(record)
+        for record in get_authorized_support_records(
+            ta, student.roll_no
+        )
+    ]
 
     return jsonify(result), 200
 
-
-# --------------------------------------------------
-# View Assigned-Course Academic Progress
-# --------------------------------------------------
 
 @ta_bp.route(
     "/students/<string:roll_no>/progress",
@@ -293,74 +377,262 @@ def get_student_details(roll_no):
 @role_required("ta")
 def get_student_academic_progress(roll_no):
     ta = get_current_ta()
-
-    student = get_authorized_student(
-        ta,
-        roll_no
-    )
+    student = get_authorized_student(ta, roll_no)
 
     if not student:
         return jsonify({
-            "message": "Student not found in assigned course"
+            "message": "Student not found in assigned courses or projects"
         }), 404
+
+    progress = get_student_progress(ta, student.roll_no)
 
     return jsonify({
         "roll_no": student.roll_no,
-        "course_code": ta.course_code,
-        "risk_information": get_student_risk_info(student),
-        "progress": get_student_progress(
-            student.roll_no,
-            ta.course_code
+        "course_code": (
+            progress["selected_courses"][0]
+            if progress["selected_courses"] else None
         ),
+        "risk_information": get_student_risk_info(student),
+        "progress": progress
     }), 200
 
-
-# --------------------------------------------------
-# View Assigned Course
-# --------------------------------------------------
 
 @ta_bp.route("/courses", methods=["GET"])
 @role_required("ta")
 def get_courses():
     ta = get_current_ta()
+    results = []
 
-    if not ta.course_code:
-        return jsonify([]), 200
+    for assignment in get_course_assignments(ta):
+        course = db.session.get(
+            Course, assignment.course_code
+        )
 
-    course = Course.query.filter_by(
-        course_code=ta.course_code
-    ).first()
+        term = db.session.get(
+            AcademicTerm, assignment.term_id
+        )
 
-    if not course:
-        return jsonify([]), 200
+        if not course:
+            continue
 
-    return jsonify([{
-        "course_code": course.course_code,
-        "course_name": course.course_name,
-        "credits": course.credits,
-        "prereq_1": course.prereq_1,
-        "prereq_2": course.prereq_2,
-        "coreq_1": course.coreq_1,
-        "coreq_2": course.coreq_2,
-    }]), 200
+        records = CourseEnrollment.query.filter_by(
+            course_code=course.course_code,
+            term_id=assignment.term_id,
+            status="Enrolled"
+        ).all()
 
+        results.append({
+            **course_to_dict(course),
+            "assignment_id": assignment.assignment_id,
+            "term": term.term_name if term else None,
+            "prereq_1": course.prereq_1,
+            "prereq_2": course.prereq_2,
+            "coreq_1": course.coreq_1,
+            "coreq_2": course.coreq_2,
+            "student_count": len(records)
+        })
 
-# --------------------------------------------------
-# View Project Catalog
-# --------------------------------------------------
+    return jsonify(results), 200
+
 
 @ta_bp.route("/projects", methods=["GET"])
 @role_required("ta")
 def get_projects():
-    projects = Project.query.order_by(
-        Project.project_code
-    ).all()
+    ta = get_current_ta()
+    results = []
 
-    return jsonify([
-        {
-            "project_code": project.project_code,
-            "project_name": project.project_name,
-            "credits": project.credits,
+    for assignment in get_project_assignments(ta):
+        project = db.session.get(
+            Project, assignment.project_code
+        )
+
+        term = db.session.get(
+            AcademicTerm, assignment.term_id
+        )
+
+        if not project:
+            continue
+
+        count = ProjectEnrollment.query.filter_by(
+            project_code=project.project_code,
+            term_id=assignment.term_id,
+            status="Enrolled"
+        ).count()
+
+        results.append({
+            **project_to_dict(project),
+            "assignment_id": assignment.assignment_id,
+            "term": term.term_name if term else None,
+            "student_count": count
+        })
+
+    return jsonify(results), 200
+
+
+@ta_bp.route(
+    "/students/<string:roll_no>/support",
+    methods=["GET", "POST"]
+)
+@role_required("ta")
+def student_support(roll_no):
+    ta = get_current_ta()
+    student = get_authorized_student(ta, roll_no)
+
+    if not student:
+        return jsonify({
+            "message": "Student not found in assigned courses or projects"
+        }), 404
+
+    roll_no = student.roll_no
+
+    if request.method == "GET":
+        return jsonify([
+            support_to_dict(record)
+            for record in get_authorized_support_records(
+                ta, roll_no
+            )
+        ]), 200
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "message": "Invalid JSON request"
+        }), 400
+
+    course_id = data.get("course_enrollment_id")
+    project_id = data.get("project_enrollment_id")
+
+    if (course_id is None) == (project_id is None):
+        return jsonify({
+            "message": "Select exactly one course or project enrollment"
+        }), 400
+
+    if course_id is not None:
+        allowed_ids = {
+            record.enrollment_id
+            for record in get_assigned_course_enrollments(
+                ta, roll_no
+            )
         }
-        for project in projects
-    ]), 200
+
+        if type(course_id) is not int or course_id not in allowed_ids:
+            return jsonify({
+                "message": "Access denied"
+            }), 403
+
+    if project_id is not None:
+        allowed_ids = {
+            record.enrollment_id
+            for record in get_assigned_project_enrollments(
+                ta, roll_no
+            )
+        }
+
+        if type(project_id) is not int or project_id not in allowed_ids:
+            return jsonify({
+                "message": "Access denied"
+            }), 403
+
+    issue = data.get("issue")
+    action = data.get("action_taken")
+    recommendation = data.get("recommendation")
+
+    if not isinstance(issue, str) or not issue.strip():
+        return jsonify({
+            "message": "Issue is required"
+        }), 400
+
+    if any(
+        value is not None and not isinstance(value, str)
+        for value in (action, recommendation)
+    ):
+        return jsonify({
+            "message": "Invalid support information"
+        }), 400
+
+    record = SupportHistory(
+        roll_no=roll_no,
+        ta_id=ta.roll_no,
+        ta_name=ta.name,
+        course_enrollment_id=course_id,
+        project_enrollment_id=project_id,
+        issue=issue.strip(),
+        action_taken=action,
+        recommendation=recommendation,
+        status="Open"
+    )
+
+    db.session.add(record)
+    db.session.commit()
+
+    return jsonify({
+        "message": "Support record created successfully",
+        "support": support_to_dict(record)
+    }), 201
+
+
+@ta_bp.route(
+    "/support/<int:support_id>",
+    methods=["PUT"]
+)
+@role_required("ta")
+def update_support(support_id):
+    ta = get_current_ta()
+
+    record = db.session.get(SupportHistory, support_id)
+
+    if not record or record.ta_id != ta.roll_no:
+        return jsonify({
+            "message": "Support record not found"
+        }), 404
+
+    authorized_ids = {
+        item.support_id
+        for item in get_authorized_support_records(
+            ta, record.roll_no
+        )
+    }
+
+    if support_id not in authorized_ids:
+        return jsonify({
+            "message": "Access denied"
+        }), 403
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "message": "Invalid JSON request"
+        }), 400
+
+    status = data.get("status", record.status)
+
+    if status not in ("Open", "In Progress", "Resolved"):
+        return jsonify({
+            "message": "Invalid support status"
+        }), 400
+
+    for field in ("action_taken", "recommendation"):
+        if field in data and not isinstance(data[field], str):
+            return jsonify({
+                "message": f"Invalid {field}"
+            }), 400
+
+    for field in ("action_taken", "recommendation"):
+        if field in data:
+            setattr(record, field, data[field])
+
+    if status == "Resolved" and record.status != "Resolved":
+        record.resolved_at = utc_now()
+    elif status != "Resolved":
+        record.resolved_at = None
+
+    record.status = status
+
+    db.session.commit()
+
+    return jsonify({
+        "message": "Support record updated successfully",
+        "support": support_to_dict(record)
+    }), 200
