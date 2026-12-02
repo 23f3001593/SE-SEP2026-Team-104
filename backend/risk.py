@@ -1,15 +1,25 @@
-
 from datetime import date
 
-
-# --------------------------------------------------
-# Academic Terms
-# --------------------------------------------------
 
 TERM_MONTHS = {
     "Jan": 0,
     "May": 1,
-    "Sep": 2,
+    "Sep": 2
+}
+
+
+FOUNDATION_MILESTONES = {
+    4: {"courses": 4, "projects": 0},
+    6: {"courses": 6, "projects": 0},
+    9: {"courses": 8, "projects": 0}
+}
+
+
+DIPLOMA_MILESTONES = {
+    3: {"courses": 3, "projects": 1},
+    6: {"courses": 6, "projects": 2},
+    9: {"courses": 9, "projects": 3},
+    12: {"courses": 12, "projects": 4}
 }
 
 
@@ -26,63 +36,40 @@ def get_current_term():
     return f"{term} {today.year}"
 
 
+def term_index(term):
+    if not isinstance(term, str):
+        raise ValueError("Invalid academic term")
+
+    parts = term.strip().split()
+
+    if len(parts) != 2:
+        raise ValueError("Invalid academic term format")
+
+    month, year = parts
+
+    month = month[:3].title()
+
+    if month not in TERM_MONTHS:
+        raise ValueError("Invalid academic term month")
+
+    year = int(year)
+
+    if year < 1:
+        raise ValueError("Invalid academic term year")
+
+    return year * 3 + TERM_MONTHS[month]
+
+
 def calculate_terms_elapsed(level_start_term, current_term=None):
-    if current_term is None:
-        current_term = get_current_term()
-
-    def term_index(term):
-        if not isinstance(term, str):
-            raise ValueError("Invalid academic term")
-
-        parts = term.strip().split()
-
-        if len(parts) != 2:
-            raise ValueError(
-                "Academic term must use the format 'Jan 2026'"
-            )
-
-        month, year = parts
-
-        if month not in TERM_MONTHS:
-            raise ValueError("Invalid academic term month")
-
-        try:
-            year = int(year)
-        except ValueError:
-            raise ValueError("Invalid academic term year")
-
-        if year < 1:
-            raise ValueError("Invalid academic term year")
-
-        return year * 3 + TERM_MONTHS[month]
+    current_term = current_term or get_current_term()
 
     start_index = term_index(level_start_term)
     current_index = term_index(current_term)
 
     if start_index > current_index:
-        raise ValueError(
-            "Level start term cannot be in the future"
-        )
+        raise ValueError("Level start term cannot be in the future")
 
     return current_index - start_index + 1
-
-
-# --------------------------------------------------
-# Milestone Definitions
-# --------------------------------------------------
-
-FOUNDATION_MILESTONES = {
-    4: {"courses": 4, "projects": 0},
-    6: {"courses": 6, "projects": 0},
-    9: {"courses": 8, "projects": 0},
-}
-
-DIPLOMA_MILESTONES = {
-    3: {"courses": 3, "projects": 1},
-    6: {"courses": 6, "projects": 2},
-    9: {"courses": 9, "projects": 3},
-    12: {"courses": 12, "projects": 4},
-}
 
 
 def get_milestones(level):
@@ -100,10 +87,6 @@ def get_milestones(level):
     raise ValueError("Invalid academic level")
 
 
-# --------------------------------------------------
-# Risk Calculation
-# --------------------------------------------------
-
 def calculate_risk(
     level,
     terms_elapsed,
@@ -112,14 +95,13 @@ def calculate_risk(
 ):
     milestones = get_milestones(level)
 
-    if (
-        not isinstance(terms_elapsed, int)
-        or isinstance(terms_elapsed, bool)
-        or not isinstance(courses_completed, int)
-        or isinstance(courses_completed, bool)
-        or not isinstance(projects_completed, int)
-        or isinstance(projects_completed, bool)
-    ):
+    values = [
+        terms_elapsed,
+        courses_completed,
+        projects_completed
+    ]
+
+    if any(type(value) is not int for value in values):
         raise ValueError("Invalid academic progress values")
 
     if (
@@ -129,11 +111,8 @@ def calculate_risk(
     ):
         raise ValueError("Invalid academic progress values")
 
-    # Current term is ongoing.
     terms_completed = terms_elapsed - 1
 
-    # HIGH RISK:
-    # A completed milestone deadline was missed.
     for deadline, requirement in milestones.items():
         if terms_completed >= deadline:
             if (
@@ -142,104 +121,104 @@ def calculate_risk(
             ):
                 return "High"
 
-    # MEDIUM RISK:
-    # At least one upcoming milestone requires progress
-    # faster than the assumed rate of one course and
-    # one project per remaining term.
+    final_requirement = milestones[max(milestones)]
+
+    if (
+        courses_completed >= final_requirement["courses"]
+        and projects_completed >= final_requirement["projects"]
+    ):
+        return "Low"
+
+    if terms_completed == 0:
+        return "Insufficient data"
+
+    course_rate = courses_completed / terms_completed
+    project_rate = projects_completed / terms_completed
+
     for deadline, requirement in milestones.items():
         if deadline <= terms_completed:
             continue
 
         terms_remaining = deadline - terms_completed
 
-        courses_needed = max(
-            0,
-            requirement["courses"] - courses_completed
+        projected_courses = (
+            courses_completed + course_rate * terms_remaining
         )
 
-        projects_needed = max(
-            0,
-            requirement["projects"] - projects_completed
+        projected_projects = (
+            projects_completed + project_rate * terms_remaining
         )
 
         if (
-            courses_needed > terms_remaining
-            or projects_needed > terms_remaining
+            projected_courses < requirement["courses"]
+            or projected_projects < requirement["projects"]
         ):
             return "Medium"
 
     return "Low"
 
 
-# --------------------------------------------------
-# Calculate Risk for a Student
-# --------------------------------------------------
-
 def calculate_student_risk(student):
     if not student.level_start_term:
-        raise ValueError(
-            "Student level start term is missing"
-        )
+        return "Insufficient data"
 
-    terms_elapsed = calculate_terms_elapsed(
-        student.level_start_term
-    )
+    if student.courses_completed is None:
+        return "Insufficient data"
 
-    return calculate_risk(
-        level=student.level,
-        terms_elapsed=terms_elapsed,
-        courses_completed=student.courses_completed or 0,
-        projects_completed=student.projects_completed or 0
-    )
-
-
-# --------------------------------------------------
-# Shared Risk Information for Dashboards
-# --------------------------------------------------
-
-def get_student_risk_info(student):
-    """
-    Returns consistent risk information for Admin,
-    TA and Student dashboards.
-
-    Does not modify the database.
-    """
-
-    stored_risk = student.risk
-
-    if not student.level_start_term:
-        return {
-            "risk_level": None,
-            "stored_risk": stored_risk,
-            "terms_elapsed": None,
-            "status": "insufficient_data",
-            "message": "Student level start term is missing"
-        }
+    if (
+        student.level == "D"
+        and student.projects_completed is None
+    ):
+        return "Insufficient data"
 
     try:
         terms_elapsed = calculate_terms_elapsed(
             student.level_start_term
         )
 
-        risk_level = calculate_risk(
+        return calculate_risk(
             level=student.level,
             terms_elapsed=terms_elapsed,
-            courses_completed=student.courses_completed or 0,
+            courses_completed=student.courses_completed,
             projects_completed=student.projects_completed or 0
         )
 
-        return {
-            "risk_level": risk_level,
-            "stored_risk": stored_risk,
-            "terms_elapsed": terms_elapsed,
-            "status": "calculated"
-        }
+    except (ValueError, TypeError, AttributeError):
+        return "Insufficient data"
 
-    except (ValueError, AttributeError, TypeError):
-        return {
-            "risk_level": None,
-            "stored_risk": stored_risk,
-            "terms_elapsed": None,
-            "status": "invalid_data",
-            "message": "Unable to calculate risk from academic data"
-        }
+
+def get_student_risk_info(student):
+    result = {
+        "risk_level": "Insufficient data",
+        "stored_risk": student.risk,
+        "terms_elapsed": None,
+        "status": "insufficient_data"
+    }
+
+    if not student.level_start_term:
+        result["message"] = "Student level start term is missing"
+        return result
+
+    try:
+        result["terms_elapsed"] = calculate_terms_elapsed(
+            student.level_start_term
+        )
+
+        risk_level = calculate_student_risk(student)
+
+        result["risk_level"] = risk_level
+
+        if risk_level == "Insufficient data":
+            result["message"] = (
+                "Insufficient academic progress information"
+            )
+        else:
+            result["status"] = "calculated"
+
+        return result
+
+    except (ValueError, TypeError, AttributeError):
+        result["status"] = "invalid_data"
+        result["message"] = "Invalid academic data"
+
+        return result

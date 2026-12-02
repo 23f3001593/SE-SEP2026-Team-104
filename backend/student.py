@@ -1,35 +1,41 @@
-
 from flask import Blueprint, jsonify, session
 
 from auth import role_required
 from models import (
+    db,
     Student,
+    Course,
+    Project,
+    AcademicTerm,
+    CurriculumCourse,
+    CurriculumProject,
+    CourseEnrollment,
+    ProjectEnrollment,
     StudentProgress,
     TermProgressCourse,
     TermProgressProject,
+    Notification,
+    utc_now
 )
-from risk import get_student_risk_info
+from risk import get_student_risk_info, get_current_term, term_index
 
 
 student_bp = Blueprint("student", __name__)
 
+LEVEL_COURSE_TARGETS = {"F": 8, "D": 12}
+LEVEL_PROJECT_TARGETS = {"F": 0, "D": 4}
 
-# Foundation: 8 courses
-# Diploma: 12 courses
-LEVEL_COURSE_TARGETS = {
-    "F": 8,
-    "D": 12,
-}
-
-
-# --------------------------------------------------
-# Helper Functions
-# --------------------------------------------------
 
 def get_current_student():
-    return Student.query.filter_by(
-        roll_no=session["login_id"]
-    ).first()
+    return db.session.get(Student, session["login_id"])
+
+
+def number(value):
+    return float(value) if value is not None else None
+
+
+def format_date(value):
+    return value.isoformat() if value else None
 
 
 def student_to_dict(student):
@@ -42,255 +48,600 @@ def student_to_dict(student):
         "phone": student.phone,
         "admission_term": student.admission_term,
         "level_start_term": student.level_start_term,
+        "current_term": get_current_term(),
         "level": student.level,
         "risk": risk_info["risk_level"],
         "risk_information": risk_info,
         "courses_completed": student.courses_completed or 0,
-        "projects_completed": student.projects_completed or 0,
+        "projects_completed": student.projects_completed or 0
     }
 
 
-def get_selected_courses_and_projects(roll_no):
-    progress = StudentProgress.query.filter_by(
-        roll_no=roll_no
+def get_current_term_record():
+    current = term_index(get_current_term())
+
+    year = current // 3
+    month = [1, 5, 9][current % 3]
+
+    return AcademicTerm.query.filter_by(
+        year=year,
+        month=month
     ).first()
 
-    if not progress:
-        return {
-            "selected_courses": [],
-            "selected_projects": [],
-        }
+
+def course_to_dict(course):
+    return {
+        "course_code": course.course_code,
+        "course_name": course.course_name,
+        "credits": course.credits,
+        "prerequisites": [
+            code for code in
+            [course.prereq_1, course.prereq_2]
+            if code
+        ],
+        "corequisites": [
+            code for code in
+            [course.coreq_1, course.coreq_2]
+            if code
+        ]
+    }
+
+
+def project_to_dict(project):
+    return {
+        "project_code": project.project_code,
+        "project_name": project.project_name,
+        "credits": project.credits,
+        "prerequisites": [
+            code for code in
+            [project.prereq_1, project.prereq_2]
+            if code
+        ],
+        "corequisites": [
+            code for code in
+            [project.coreq_1, project.coreq_2]
+            if code
+        ]
+    }
+
+
+def course_assessment(record):
+    return {
+        "gaa_score": number(record.gaa_score),
+        "quiz1_score": number(record.quiz1_score),
+        "quiz2_score": number(record.quiz2_score),
+        "oppe1_score": number(record.oppe1_score),
+        "oppe2_score": number(record.oppe2_score),
+        "et_score": number(record.et_score),
+        "end_sem_eligibility": record.end_sem_eligibility,
+        "oppe_eligibility": record.oppe_eligibility
+    }
+
+
+def project_assessment(record):
+    return {
+        "milestones_submitted_percent": number(
+            record.milestones_submitted_percent
+        ),
+        "level_1_viva_score": number(record.level_1_viva_score),
+        "level_2_viva_score": number(record.level_2_viva_score)
+    }
+
+
+def course_enrollment_to_dict(record):
+    course = db.session.get(Course, record.course_code)
+    term = db.session.get(AcademicTerm, record.term_id)
+
+    return {
+        **course_to_dict(course),
+        **course_assessment(record),
+        "enrollment_id": record.enrollment_id,
+        "term": term.term_name if term else None,
+        "status": record.status,
+        "progress_percent": number(record.progress_percent),
+        "risk": record.risk,
+        "completed_at": format_date(record.completed_at)
+    }
+
+
+def project_enrollment_to_dict(record):
+    project = db.session.get(Project, record.project_code)
+    term = db.session.get(AcademicTerm, record.term_id)
+
+    return {
+        **project_to_dict(project),
+        **project_assessment(record),
+        "enrollment_id": record.enrollment_id,
+        "term": term.term_name if term else None,
+        "status": record.status,
+        "progress_percent": number(record.progress_percent),
+        "risk": record.risk,
+        "completed_at": format_date(record.completed_at)
+    }
+
+
+def get_completed_courses(roll_no):
+    records = CourseEnrollment.query.filter_by(
+        roll_no=roll_no,
+        status="Completed"
+    ).order_by(CourseEnrollment.enrollment_id.desc()).all()
+
+    courses = {}
+
+    for record in records:
+        if record.course_code not in courses:
+            courses[record.course_code] = (
+                course_enrollment_to_dict(record)
+            )
+
+    return list(courses.values())
+
+
+def get_completed_projects(roll_no):
+    records = ProjectEnrollment.query.filter_by(
+        roll_no=roll_no,
+        status="Completed"
+    ).order_by(ProjectEnrollment.enrollment_id.desc()).all()
+
+    projects = {}
+
+    for record in records:
+        if record.project_code not in projects:
+            projects[record.project_code] = (
+                project_enrollment_to_dict(record)
+            )
+
+    return list(projects.values())
+
+
+def get_remaining_courses(student):
+    completed_codes = {
+        course["course_code"]
+        for course in get_completed_courses(student.roll_no)
+    }
+
+    curriculum = CurriculumCourse.query.filter_by(
+        level=student.level,
+        is_required=True
+    ).all()
+
+    remaining = []
+
+    for record in curriculum:
+        if record.course_code not in completed_codes:
+            course = db.session.get(Course, record.course_code)
+
+            if course:
+                remaining.append(course_to_dict(course))
+
+    return remaining
+
+
+def get_remaining_projects(student):
+    completed_codes = {
+        project["project_code"]
+        for project in get_completed_projects(student.roll_no)
+    }
+
+    curriculum = CurriculumProject.query.filter_by(
+        level=student.level,
+        is_required=True
+    ).all()
+
+    remaining = []
+
+    for record in curriculum:
+        if record.project_code not in completed_codes:
+            project = db.session.get(Project, record.project_code)
+
+            if project:
+                remaining.append(project_to_dict(project))
+
+    return remaining
+
+
+def get_enrolled_courses(roll_no):
+    term = get_current_term_record()
+
+    if not term:
+        return []
+
+    records = CourseEnrollment.query.filter_by(
+        roll_no=roll_no,
+        term_id=term.term_id,
+        status="Enrolled"
+    ).all()
+
+    return [
+        course_enrollment_to_dict(record)
+        for record in records
+    ]
+
+
+def get_enrolled_projects(roll_no):
+    term = get_current_term_record()
+
+    if not term:
+        return []
+
+    records = ProjectEnrollment.query.filter_by(
+        roll_no=roll_no,
+        term_id=term.term_id,
+        status="Enrolled"
+    ).all()
+
+    return [
+        project_enrollment_to_dict(record)
+        for record in records
+    ]
+
+
+def get_selected_courses_and_projects(roll_no):
+    courses = get_enrolled_courses(roll_no)
+    projects = get_enrolled_projects(roll_no)
 
     selected_courses = [
-        getattr(progress, f"t1c{i}")
-        for i in range(1, 5)
-        if getattr(progress, f"t1c{i}") is not None
+        course["course_code"] for course in courses
     ]
 
     selected_projects = [
-        getattr(progress, f"t1p{i}")
-        for i in range(1, 5)
-        if getattr(progress, f"t1p{i}") is not None
+        project["project_code"] for project in projects
     ]
+
+    progress = db.session.get(StudentProgress, roll_no)
+
+    if progress:
+        if not selected_courses:
+            selected_courses = [
+                getattr(progress, f"t1c{i}")
+                for i in range(1, 5)
+                if getattr(progress, f"t1c{i}") is not None
+            ]
+
+        if not selected_projects:
+            selected_projects = [
+                getattr(progress, f"t1p{i}")
+                for i in range(1, 5)
+                if getattr(progress, f"t1p{i}") is not None
+            ]
 
     return {
         "selected_courses": selected_courses,
-        "selected_projects": selected_projects,
+        "selected_projects": selected_projects
     }
 
 
 def get_course_progress(roll_no):
+    records = CourseEnrollment.query.filter_by(
+        roll_no=roll_no
+    ).all()
+
+    if records:
+        return [
+            course_enrollment_to_dict(record)
+            for record in records
+        ]
+
     records = TermProgressCourse.query.filter_by(
         roll_no=roll_no
-    ).order_by(
-        TermProgressCourse.course_code
     ).all()
 
     return [
         {
             "course_code": record.course_code,
-            "gaa_score": (
-                float(record.gaa_score)
-                if record.gaa_score is not None
-                else None
-            ),
-            "end_sem_eligibility": record.end_sem_eligibility,
-            "oppe_eligibility": record.oppe_eligibility,
-            "et_score": (
-                float(record.et_score)
-                if record.et_score is not None
-                else None
-            ),
-            "oppe1_score": (
-                float(record.oppe1_score)
-                if record.oppe1_score is not None
-                else None
-            ),
-            "oppe2_score": (
-                float(record.oppe2_score)
-                if record.oppe2_score is not None
-                else None
-            ),
+            **course_assessment(record)
         }
         for record in records
     ]
 
 
 def get_project_progress(roll_no):
+    records = ProjectEnrollment.query.filter_by(
+        roll_no=roll_no
+    ).all()
+
+    if records:
+        return [
+            project_enrollment_to_dict(record)
+            for record in records
+        ]
+
     records = TermProgressProject.query.filter_by(
         roll_no=roll_no
-    ).order_by(
-        TermProgressProject.project_code
     ).all()
 
     return [
         {
             "project_code": record.project_code,
-            "milestones_submitted_percent": (
-                float(record.milestones_submitted_percent)
-                if record.milestones_submitted_percent is not None
-                else None
-            ),
-            "level_1_viva_score": (
-                float(record.level_1_viva_score)
-                if record.level_1_viva_score is not None
-                else None
-            ),
-            "level_2_viva_score": (
-                float(record.level_2_viva_score)
-                if record.level_2_viva_score is not None
-                else None
-            ),
+            **project_assessment(record)
         }
         for record in records
     ]
 
 
-# --------------------------------------------------
-# Student Profile
-# --------------------------------------------------
+def notification_to_dict(record):
+    return {
+        "notification_id": record.notification_id,
+        "title": record.title,
+        "message": record.message,
+        "notification_type": record.notification_type,
+        "is_read": record.is_read,
+        "created_at": format_date(record.created_at),
+        "due_at": format_date(record.due_at),
+        "read_at": format_date(record.read_at)
+    }
+
+
+def get_notifications(roll_no):
+    records = Notification.query.filter_by(
+        roll_no=roll_no
+    ).order_by(Notification.created_at.desc()).all()
+
+    return [
+        notification_to_dict(record)
+        for record in records
+    ]
+
 
 @student_bp.route("/profile", methods=["GET"])
 @role_required("student")
 def student_profile():
-    student = get_current_student()
-
     return jsonify(
-        student_to_dict(student)
+        student_to_dict(get_current_student())
     ), 200
 
-
-# --------------------------------------------------
-# Student Dashboard
-# --------------------------------------------------
 
 @student_bp.route("/dashboard", methods=["GET"])
 @role_required("student")
 def student_dashboard():
     student = get_current_student()
+    roll_no = student.roll_no
 
-    level = (student.level or "").strip().upper()
-    total_courses = LEVEL_COURSE_TARGETS.get(level)
+    total_courses = LEVEL_COURSE_TARGETS.get(student.level)
+    total_projects = LEVEL_PROJECT_TARGETS.get(student.level)
 
     completed_courses = student.courses_completed or 0
+    completed_projects = student.projects_completed or 0
 
-    remaining_courses = (
-        max(0, total_courses - completed_courses)
-        if total_courses is not None
-        else None
-    )
+    notifications = get_notifications(roll_no)
 
     return jsonify({
         "student": student_to_dict(student),
         "academic_summary": {
-            "level": level,
+            "level": student.level,
             "courses_completed": completed_courses,
-            "projects_completed": student.projects_completed or 0,
+            "projects_completed": completed_projects,
             "total_courses_required": total_courses,
-            "courses_remaining": remaining_courses,
+            "total_projects_required": total_projects,
+            "courses_remaining": (
+                max(0, total_courses - completed_courses)
+                if total_courses is not None else None
+            ),
+            "projects_remaining": (
+                max(0, total_projects - completed_projects)
+                if total_projects is not None else None
+            )
         },
-        "risk_information": get_student_risk_info(student),
+        "completed_courses": get_completed_courses(roll_no),
+        "remaining_courses": get_remaining_courses(student),
+        "completed_projects": get_completed_projects(roll_no),
+        "remaining_projects": get_remaining_projects(student),
+        "enrolled_courses": get_enrolled_courses(roll_no),
+        "enrolled_projects": get_enrolled_projects(roll_no),
+        "notifications": notifications,
+        "unread_notifications": sum(
+            not item["is_read"] for item in notifications
+        ),
+        "risk_information": get_student_risk_info(student)
     }), 200
 
-
-# --------------------------------------------------
-# Completed Courses
-# --------------------------------------------------
 
 @student_bp.route("/courses/completed", methods=["GET"])
 @role_required("student")
 def completed_courses():
     student = get_current_student()
-
-    course_records = get_course_progress(
-        student.roll_no
-    )
+    courses = get_completed_courses(student.roll_no)
 
     return jsonify({
         "roll_no": student.roll_no,
         "level": student.level,
         "completed_courses_count": student.courses_completed or 0,
-        "completed_course_codes": None,
-        "course_progress_records": course_records,
-        "message": (
-            "Completed course count is available. "
-            "Individual completed course codes are not yet tracked."
+        "completed_course_codes": [
+            course["course_code"] for course in courses
+        ],
+        "completed_courses": courses,
+        "course_progress_records": get_course_progress(
+            student.roll_no
         ),
+        "records_complete": (
+            len(courses) == (student.courses_completed or 0)
+        )
     }), 200
 
-
-# --------------------------------------------------
-# Remaining Courses
-# --------------------------------------------------
 
 @student_bp.route("/courses/remaining", methods=["GET"])
 @role_required("student")
 def remaining_courses():
     student = get_current_student()
+    total = LEVEL_COURSE_TARGETS.get(student.level)
 
-    level = (student.level or "").strip().upper()
-
-    if level not in LEVEL_COURSE_TARGETS:
+    if total is None:
         return jsonify({
-            "message": "Invalid or unsupported academic level"
+            "message": "Invalid academic level"
         }), 400
 
-    total_required = LEVEL_COURSE_TARGETS[level]
+    courses = get_remaining_courses(student)
+
     completed = student.courses_completed or 0
-
-    remaining = max(
-        0,
-        total_required - completed
-    )
-
-    selected = get_selected_courses_and_projects(
-        student.roll_no
-    )
 
     return jsonify({
         "roll_no": student.roll_no,
-        "level": level,
-        "total_courses_required": total_required,
+        "level": student.level,
+        "total_courses_required": total,
         "courses_completed": completed,
-        "courses_remaining": remaining,
-        "remaining_course_codes": None,
-        "selected_course_codes": selected["selected_courses"],
-        "message": (
-            "Remaining course count is based on the level milestone target. "
-            "Individual remaining courses cannot be identified "
-            "without verified completed course codes."
+        "courses_remaining": max(0, total - completed),
+        "remaining_course_codes": [
+            course["course_code"] for course in courses
+        ],
+        "remaining_courses": courses,
+        "selected_course_codes": (
+            get_selected_courses_and_projects(
+                student.roll_no
+            )["selected_courses"]
         ),
+        "records_complete": (
+            len(courses) == max(0, total - completed)
+            and CurriculumCourse.query.filter_by(
+                level=student.level,
+                is_required=True
+            ).count() == total
+        )
     }), 200
 
 
-# --------------------------------------------------
-# Academic Progress
-# --------------------------------------------------
+@student_bp.route("/projects/completed", methods=["GET"])
+@role_required("student")
+def completed_projects():
+    student = get_current_student()
+    projects = get_completed_projects(student.roll_no)
+
+    return jsonify({
+        "completed_projects_count": student.projects_completed or 0,
+        "completed_projects": projects,
+        "records_complete": (
+            len(projects) == (student.projects_completed or 0)
+        )
+    }), 200
+
+
+@student_bp.route("/projects/remaining", methods=["GET"])
+@role_required("student")
+def remaining_projects():
+    student = get_current_student()
+
+    return jsonify({
+        "remaining_projects": get_remaining_projects(student)
+    }), 200
+
+
+@student_bp.route("/courses/enrolled", methods=["GET"])
+@role_required("student")
+def enrolled_courses():
+    return jsonify({
+        "enrolled_courses": get_enrolled_courses(
+            session["login_id"]
+        )
+    }), 200
+
+
+@student_bp.route("/projects/enrolled", methods=["GET"])
+@role_required("student")
+def enrolled_projects():
+    return jsonify({
+        "enrolled_projects": get_enrolled_projects(
+            session["login_id"]
+        )
+    }), 200
+
+
+@student_bp.route("/courses/<course_code>", methods=["GET"])
+@role_required("student")
+def course_details(course_code):
+    records = CourseEnrollment.query.filter_by(
+        roll_no=session["login_id"],
+        course_code=course_code.upper()
+    ).all()
+
+    if not records:
+        return jsonify({
+            "message": "Course enrollment not found"
+        }), 404
+
+    course = db.session.get(Course, course_code.upper())
+
+    return jsonify({
+        **course_to_dict(course),
+        "enrollment_history": [
+            course_enrollment_to_dict(record)
+            for record in records
+        ]
+    }), 200
+
+
+@student_bp.route("/projects/<project_code>", methods=["GET"])
+@role_required("student")
+def project_details(project_code):
+    records = ProjectEnrollment.query.filter_by(
+        roll_no=session["login_id"],
+        project_code=project_code.upper()
+    ).all()
+
+    if not records:
+        return jsonify({
+            "message": "Project enrollment not found"
+        }), 404
+
+    project = db.session.get(Project, project_code.upper())
+
+    return jsonify({
+        **project_to_dict(project),
+        "enrollment_history": [
+            project_enrollment_to_dict(record)
+            for record in records
+        ]
+    }), 200
+
 
 @student_bp.route("/progress", methods=["GET"])
 @role_required("student")
 def student_progress():
     student = get_current_student()
+    roll_no = student.roll_no
 
-    selected = get_selected_courses_and_projects(
-        student.roll_no
-    )
-
-    course_progress = get_course_progress(
-        student.roll_no
-    )
-
-    project_progress = get_project_progress(
-        student.roll_no
-    )
+    selected = get_selected_courses_and_projects(roll_no)
 
     return jsonify({
-        "roll_no": student.roll_no,
+        "roll_no": roll_no,
         "level": student.level,
         "courses_completed": student.courses_completed or 0,
         "projects_completed": student.projects_completed or 0,
-        "selected_courses": selected["selected_courses"],
-        "selected_projects": selected["selected_projects"],
-        "course_progress": course_progress,
-        "project_progress": project_progress,
+        **selected,
+        "course_progress": get_course_progress(roll_no),
+        "project_progress": get_project_progress(roll_no),
+        "completed_courses": get_completed_courses(roll_no),
+        "completed_projects": get_completed_projects(roll_no)
+    }), 200
+
+
+@student_bp.route("/notifications", methods=["GET"])
+@role_required("student")
+def student_notifications():
+    return jsonify({
+        "notifications": get_notifications(session["login_id"])
+    }), 200
+
+
+@student_bp.route(
+    "/notifications/<int:notification_id>/read",
+    methods=["PUT"]
+)
+@role_required("student")
+def mark_notification_read(notification_id):
+    notification = Notification.query.filter_by(
+        notification_id=notification_id,
+        roll_no=session["login_id"]
+    ).first()
+
+    if not notification:
+        return jsonify({
+            "message": "Notification not found"
+        }), 404
+
+    if not notification.is_read:
+        notification.is_read = True
+        notification.read_at = utc_now()
+        db.session.commit()
+
+    return jsonify({
+        "message": "Notification marked as read"
     }), 200
