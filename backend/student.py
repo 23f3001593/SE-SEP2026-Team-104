@@ -96,13 +96,19 @@ def project_to_dict(project):
         "project_name": project.project_name,
         "credits": project.credits,
         "prerequisites": [
-            code for code in
-            [project.prereq_1, project.prereq_2]
+            code for code in [
+                project.prereq_1,
+                project.prereq_2,
+                project.prerequisite_project_code
+            ]
             if code
         ],
+        "prerequisite_project_code": project.prerequisite_project_code,
         "corequisites": [
-            code for code in
-            [project.coreq_1, project.coreq_2]
+            code for code in [
+                project.coreq_1,
+                project.coreq_2
+            ]
             if code
         ]
     }
@@ -203,21 +209,93 @@ def get_remaining_courses(student):
         for course in get_completed_courses(student.roll_no)
     }
 
+    selected = get_curriculum_pathways(student)
+
     curriculum = CurriculumCourse.query.filter_by(
-        level=student.level,
-        is_required=True
+        level=student.level
     ).all()
 
     remaining = []
 
     for record in curriculum:
-        if record.course_code not in completed_codes:
-            course = db.session.get(Course, record.course_code)
+        if not include_curriculum_record(record, selected):
+            continue
 
-            if course:
-                remaining.append(course_to_dict(course))
+        if record.course_code in completed_codes:
+            continue
+
+        course = db.session.get(Course, record.course_code)
+
+        if course:
+            details = course_to_dict(course)
+            details["is_required"] = record.is_required
+            details["alternative_group"] = record.alternative_group
+            details["pathway"] = record.pathway
+
+            remaining.append(details)
 
     return remaining
+
+
+def get_curriculum_pathways(student):
+    course_records = CurriculumCourse.query.filter_by(
+        level=student.level
+    ).all()
+
+    project_records = CurriculumProject.query.filter_by(
+        level=student.level
+    ).all()
+
+    course_enrollments = CourseEnrollment.query.filter_by(
+        roll_no=student.roll_no
+    ).all()
+
+    project_enrollments = ProjectEnrollment.query.filter_by(
+        roll_no=student.roll_no
+    ).all()
+
+    course_codes = {
+        record.course_code
+        for record in course_enrollments
+        if record.status in ("Enrolled", "Completed")
+    }
+
+    project_codes = {
+        record.project_code
+        for record in project_enrollments
+        if record.status in ("Enrolled", "Completed")
+    }
+
+    selected = {}
+
+    for record in course_records:
+        if record.alternative_group and record.course_code in course_codes:
+            selected.setdefault(
+                record.alternative_group, set()
+            ).add(record.pathway)
+
+    for record in project_records:
+        if record.alternative_group and record.project_code in project_codes:
+            selected.setdefault(
+                record.alternative_group, set()
+            ).add(record.pathway)
+
+    return selected
+
+
+def include_curriculum_record(record, selected):
+    if record.is_required:
+        return True
+
+    if not record.alternative_group:
+        return False
+
+    pathways = selected.get(record.alternative_group, set())
+
+    if len(pathways) == 1:
+        return record.pathway in pathways
+
+    return True
 
 
 def get_remaining_projects(student):
@@ -226,19 +304,30 @@ def get_remaining_projects(student):
         for project in get_completed_projects(student.roll_no)
     }
 
+    selected = get_curriculum_pathways(student)
+
     curriculum = CurriculumProject.query.filter_by(
-        level=student.level,
-        is_required=True
+        level=student.level
     ).all()
 
     remaining = []
 
     for record in curriculum:
-        if record.project_code not in completed_codes:
-            project = db.session.get(Project, record.project_code)
+        if not include_curriculum_record(record, selected):
+            continue
 
-            if project:
-                remaining.append(project_to_dict(project))
+        if record.project_code in completed_codes:
+            continue
+
+        project = db.session.get(Project, record.project_code)
+
+        if project:
+            details = project_to_dict(project)
+            details["is_required"] = record.is_required
+            details["alternative_group"] = record.alternative_group
+            details["pathway"] = record.pathway
+
+            remaining.append(details)
 
     return remaining
 

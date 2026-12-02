@@ -106,6 +106,14 @@ class Project(db.Model):
         db.String(20), db.ForeignKey("courses.course_code")
     )
 
+    prerequisite_project_code = db.Column(
+        db.String(20),
+        db.ForeignKey(
+            "projects.project_code",
+            name="fk_projects_prerequisite_project"
+        )
+    )
+
     milestone_completion_percent = db.Column(db.Numeric(5, 2))
 
 
@@ -223,11 +231,17 @@ class CurriculumCourse(db.Model):
         nullable=False
     )
 
-    is_required = db.Column(db.Boolean, default=True, nullable=False)
+    is_required = db.Column(
+        db.Boolean, default=True, nullable=False
+    )
+
+    alternative_group = db.Column(db.String(50))
+    pathway = db.Column(db.String(50))
 
     __table_args__ = (
         db.UniqueConstraint(
-            "level", "course_code", name="uq_curriculum_course"
+            "level", "course_code",
+            name="uq_curriculum_course"
         ),
     )
 
@@ -244,11 +258,17 @@ class CurriculumProject(db.Model):
         nullable=False
     )
 
-    is_required = db.Column(db.Boolean, default=True, nullable=False)
+    is_required = db.Column(
+        db.Boolean, default=True, nullable=False
+    )
+
+    alternative_group = db.Column(db.String(50))
+    pathway = db.Column(db.String(50))
 
     __table_args__ = (
         db.UniqueConstraint(
-            "level", "project_code", name="uq_curriculum_project"
+            "level", "project_code",
+            name="uq_curriculum_project"
         ),
     )
 
