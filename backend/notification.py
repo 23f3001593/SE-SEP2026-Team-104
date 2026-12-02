@@ -18,7 +18,8 @@ from auth import role_required, get_authenticated_user
 from risk import (
     get_current_term,
     get_student_risk_info,
-    get_milestones
+    get_milestones,
+    get_student_completion_counts
 )
 
 
@@ -106,8 +107,10 @@ def generate_milestone_reminder(student):
 
     milestones = get_milestones(student.level)
 
-    completed_courses = student.courses_completed or 0
-    completed_projects = student.projects_completed or 0
+    completed_courses, completed_projects = get_student_completion_counts(student)
+
+    completed_courses = completed_courses or 0
+    completed_projects = completed_projects or 0
 
     for deadline, requirement in milestones.items():
         if deadline < terms_elapsed:

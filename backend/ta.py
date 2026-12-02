@@ -16,7 +16,7 @@ from models import (
     SupportHistory,
     utc_now
 )
-from risk import get_student_risk_info
+from risk import get_student_risk_info, get_student_completion_counts
 from student import (
     get_current_term_record,
     course_to_dict,
@@ -129,6 +129,7 @@ def get_authorized_student(ta, roll_no):
 
 def student_to_dict(student):
     risk_info = get_student_risk_info(student)
+    courses_completed, projects_completed = get_student_completion_counts(student)
 
     return {
         "roll_no": student.roll_no,
@@ -140,8 +141,8 @@ def student_to_dict(student):
         "level_start_term": student.level_start_term,
         "risk": risk_info["risk_level"],
         "risk_information": risk_info,
-        "courses_completed": student.courses_completed or 0,
-        "projects_completed": student.projects_completed or 0
+        "courses_completed": courses_completed or 0,
+        "projects_completed":  projects_completed or 0
     }
 
 
@@ -650,7 +651,7 @@ def update_support(support_id):
             return jsonify({
                 "message": "Invalid follow-up date"
             }), 400
-                
+
     for field in ("action_taken", "recommendation"):
         if field in data and not isinstance(data[field], str):
             return jsonify({

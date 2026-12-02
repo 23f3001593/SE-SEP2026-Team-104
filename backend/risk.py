@@ -1,4 +1,5 @@
 from datetime import date
+from academic import get_academic_progress
 
 
 TERM_MONTHS = {
@@ -158,20 +159,39 @@ def calculate_risk(
     return "Low"
 
 
+def get_student_completion_counts(student):
+    progress = get_academic_progress(student)
+
+    if (
+        progress["curriculum_available"]
+        and progress["has_completion_records"]
+    ):
+        return (
+            progress["courses_completed"],
+            progress["projects_completed"]
+        )
+
+    return (
+        student.courses_completed,
+        student.projects_completed
+    )
+
+
 def calculate_student_risk(student):
     if not student.level_start_term:
         return "Insufficient data"
 
-    if student.courses_completed is None:
-        return "Insufficient data"
-
-    if (
-        student.level == "D"
-        and student.projects_completed is None
-    ):
-        return "Insufficient data"
-
     try:
+        courses_completed, projects_completed = (
+            get_student_completion_counts(student)
+        )
+
+        if courses_completed is None:
+            return "Insufficient data"
+
+        if student.level == "D" and projects_completed is None:
+            return "Insufficient data"
+
         terms_elapsed = calculate_terms_elapsed(
             student.level_start_term
         )
@@ -179,8 +199,8 @@ def calculate_student_risk(student):
         return calculate_risk(
             level=student.level,
             terms_elapsed=terms_elapsed,
-            courses_completed=student.courses_completed,
-            projects_completed=student.projects_completed or 0
+            courses_completed=courses_completed,
+            projects_completed=projects_completed or 0
         )
 
     except (ValueError, TypeError, AttributeError):

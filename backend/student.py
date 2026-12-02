@@ -17,7 +17,7 @@ from models import (
     Notification,
     utc_now
 )
-from risk import get_student_risk_info, get_current_term, term_index
+from risk import get_student_risk_info, get_current_term, term_index, get_student_completion_counts
 
 from notification import generate_student_notifications
 from sqlalchemy.exc import SQLAlchemyError
@@ -41,6 +41,16 @@ def format_date(value):
     return value.isoformat() if value else None
 
 
+def completed_course_count(student):
+    courses, projects = get_student_completion_counts(student)
+    return courses or 0
+
+
+def completed_project_count(student):
+    courses, projects = get_student_completion_counts(student)
+    return projects or 0
+
+
 def student_to_dict(student):
     risk_info = get_student_risk_info(student)
 
@@ -55,8 +65,8 @@ def student_to_dict(student):
         "level": student.level,
         "risk": risk_info["risk_level"],
         "risk_information": risk_info,
-        "courses_completed": student.courses_completed or 0,
-        "projects_completed": student.projects_completed or 0
+        "courses_completed": completed_course_count(student),
+        "projects_completed": completed_project_count(student)
     }
 
 
@@ -492,8 +502,8 @@ def student_dashboard():
     total_courses = LEVEL_COURSE_TARGETS.get(student.level)
     total_projects = LEVEL_PROJECT_TARGETS.get(student.level)
 
-    completed_courses = student.courses_completed or 0
-    completed_projects = student.projects_completed or 0
+    completed_courses = completed_course_count(student)
+    completed_projects = completed_project_count(student)
 
     try:
         generate_student_notifications(student)
@@ -544,7 +554,8 @@ def completed_courses():
     return jsonify({
         "roll_no": student.roll_no,
         "level": student.level,
-        "completed_courses_count": student.courses_completed or 0,
+        "completed_courses_count": len(courses),
+        "current_level_completed_count": completed_course_count(student),
         "completed_course_codes": [
             course["course_code"] for course in courses
         ],
@@ -552,9 +563,7 @@ def completed_courses():
         "course_progress_records": get_course_progress(
             student.roll_no
         ),
-        "records_complete": (
-            len(courses) == (student.courses_completed or 0)
-        )
+        "records_complete": None
     }), 200
 
 
@@ -570,8 +579,7 @@ def remaining_courses():
         }), 400
 
     courses = get_remaining_courses(student)
-
-    completed = student.courses_completed or 0
+    completed = completed_course_count(student)
 
     return jsonify({
         "roll_no": student.roll_no,
@@ -588,13 +596,7 @@ def remaining_courses():
                 student.roll_no
             )["selected_courses"]
         ),
-        "records_complete": (
-            len(courses) == max(0, total - completed)
-            and CurriculumCourse.query.filter_by(
-                level=student.level,
-                is_required=True
-            ).count() == total
-        )
+        "records_complete": None
     }), 200
 
 
@@ -605,11 +607,10 @@ def completed_projects():
     projects = get_completed_projects(student.roll_no)
 
     return jsonify({
-        "completed_projects_count": student.projects_completed or 0,
+        "completed_projects_count": len(projects),
+        "current_level_completed_count": completed_project_count(student),
         "completed_projects": projects,
-        "records_complete": (
-            len(projects) == (student.projects_completed or 0)
-        )
+        "records_complete": None
     }), 200
 
 
@@ -702,8 +703,8 @@ def student_progress():
     return jsonify({
         "roll_no": roll_no,
         "level": student.level,
-        "courses_completed": student.courses_completed or 0,
-        "projects_completed": student.projects_completed or 0,
+        "courses_completed": completed_course_count(student),
+        "projects_completed": completed_project_count(student),
         **selected,
         "course_progress": get_course_progress(roll_no),
         "project_progress": get_project_progress(roll_no),
