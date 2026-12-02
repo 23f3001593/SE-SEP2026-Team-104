@@ -11,6 +11,7 @@ from ta import ta_bp
 from student import student_bp
 from quiz import quiz_bp
 from notification import notification_bp
+from bootstrap import initialize_admin
 
 
 load_dotenv()
@@ -43,6 +44,9 @@ def home():
         "message": "Student Risk Identification Backend",
         "status": "running"
     }), 200
+
+
+initialize_admin(app)
 
 
 if __name__ == "__main__":
