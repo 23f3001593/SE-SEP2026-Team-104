@@ -145,7 +145,6 @@ function scoreLabel(assessment) {
     return "Not recorded";
   }
 
-  // Backend max score nahi bhej raha, isliye /100 assume nahi kar rahe.
   return String(assessment.score);
 }
 
@@ -706,7 +705,6 @@ function StudentProfileModal({
             ))}
           </div>
         </section>
-
       </div>
     </ModalFrame>
   );
@@ -853,7 +851,6 @@ export default function TADashboard({ user, onLogout }) {
           student.risk_information?.risk_level ?? student.risk
         ),
 
-        // Backend course-progress percentage nahi deta.
         progress: null,
         assessments: null,
       })),
@@ -877,7 +874,6 @@ export default function TADashboard({ user, onLogout }) {
       }
     });
 
-    // Backend ka dedicated at-risk route High-risk students return karta hai.
     if (Array.isArray(atRiskStudents)) {
       counts.High = atRiskStudents.length;
     }
@@ -944,7 +940,6 @@ export default function TADashboard({ user, onLogout }) {
           Array.isArray(atRiskResult.value) ? atRiskResult.value : []
         );
       } else {
-        // Risk count falls back to the full student list.
         setAtRiskStudents(null);
         failures.push(
           `At-risk students: ${atRiskResult.reason?.message ?? "request failed"}`
@@ -975,7 +970,6 @@ export default function TADashboard({ user, onLogout }) {
       };
     }
 
-    // UI label "Moderate" hai, backend filter value "medium" leta hai.
     const backendRisk =
       riskFilter === "Moderate" ? "medium" : riskFilter.toLowerCase();
 
@@ -1094,7 +1088,6 @@ export default function TADashboard({ user, onLogout }) {
           ? progressResult.value
           : null;
 
-      // Separate progress endpoint fail ho toh detail endpoint ke progress se fallback.
       const progressData =
         progressResponse?.progress ?? details.progress ?? {};
 
@@ -1150,7 +1143,6 @@ export default function TADashboard({ user, onLogout }) {
             assignedCourseCode,
           courseName: assignedCourseName,
 
-          // Backend percentage nahi bhejta; percentage invent nahi kar rahe.
           progress: null,
 
           courseProgress: assignedProgress,
@@ -1965,7 +1957,7 @@ export default function TADashboard({ user, onLogout }) {
 
                         {!studentListLoading && filteredStudents.length === 0 && (
                           <tr>
-                            <td colSpan="6" className="px-5 py-14 text-center">
+                            <td colSpan="8" className="px-5 py-14 text-center">
                               <Users className={`mx-auto ${muted}`} size={28} />
                               <p className="mt-3 font-extrabold">
                                 No students found
