@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -664,6 +665,8 @@ def submit_quiz(attempt_id):
     attempt.score = score
     attempt.status = "Submitted"
     attempt.submitted_at = utc_now()
+
+    student.quiz_otp = str(secrets.randbelow(900000) + 100000)
 
     error = commit_changes()
 
