@@ -16,11 +16,24 @@ from bootstrap import initialize_admin
 
 load_dotenv()
 
+database_url = os.environ.get("DATABASE_URL", "")
+
+if database_url.startswith("postgres://"):
+    database_url = database_url.replace("postgres://", "postgresql://", 1)
+
+if not database_url:
+    raise RuntimeError(
+        "DATABASE_URL is not set. Set it to the Supabase Postgres "
+        "connection string (postgresql://...)."
+    )
+
+if os.environ.get("VERCEL"):
+    os.environ.setdefault("FLASK_SECRET_KEY", "team104-demo-secret")
+    os.environ.setdefault("ADMIN_PASSWORD", "Admin@123")
+
 app = Flask(__name__)
 
-app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
-    "DATABASE_URL", "sqlite:///student_risk.db"
-)
+app.config["SQLALCHEMY_DATABASE_URI"] = database_url
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 app.config["SECRET_KEY"] = os.environ["FLASK_SECRET_KEY"]
@@ -46,7 +59,28 @@ def home():
     }), 200
 
 
-initialize_admin(app)
+try:
+    with app.app_context():
+        db.create_all()
+
+    initialize_admin(app)
+except Exception:
+    app.logger.exception("Schema or admin bootstrap failed")
+
+if os.environ.get("VERCEL"):
+    with app.app_context():
+        try:
+            from models import AcademicTerm
+            from seed_academic import seed_academic_data
+            from seed_demo import seed_demo_accounts
+
+            if not AcademicTerm.query.count():
+                seed_academic_data()
+
+            seed_demo_accounts()
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Cold-start seeding failed")
 
 
 if __name__ == "__main__":
