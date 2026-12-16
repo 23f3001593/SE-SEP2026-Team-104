@@ -16,11 +16,6 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../api.js";
 
-const DIRECTORY_STORAGE_KEY = "northstar-admin-demo-directory:v1";
-const ADMIN_AUDIT_STORAGE_KEY = "northstar-admin-demo-audit:v1";
-const TA_ACTIVITY_PREFIX = "northstar-ta-demo-activity:";
-const STUDENT_QUIZ_PREFIX = "northstar-demo-quiz-history:";
-
 const ASSESSMENTS = [
   ["GAA", "gaa"],
   ["OPPE 1", "oppe1"],
@@ -31,27 +26,27 @@ const ASSESSMENTS = [
 const PAGE_DETAILS = {
   overview: {
     title: "Programme overview",
-    description: "A cross-programme snapshot of the available demo records.",
+    description: "A cross-programme snapshot of student risk, courses, TAs, and admins.",
   },
   students: {
     title: "Students",
-    description: "Review student profiles, courses and demo risk labels.",
+    description: "Review student profiles, courses, and risk statuses.",
   },
   courses: {
     title: "Courses",
-    description: "Review course enrolments, risk labels and assigned TAs.",
+    description: "Review course enrolments, risk labels, and assigned TAs.",
   },
   assistants: {
     title: "Teaching assistants",
-    description: "Add, assign, update or deactivate TA demo accounts.",
+    description: "Add, assign, update, or deactivate TA accounts.",
   },
   "admin-team": {
     title: "Admin team",
-    description: "Manage the admin directory shown in this demo workspace.",
+    description: "Manage administrator accounts in the system.",
   },
   "audit-log": {
     title: "Audit log",
-    description: "Review saved admin changes and available TA activity.",
+    description: "Review recorded admin actions from the audit log.",
   },
 };
 
@@ -64,39 +59,14 @@ function normalizeToken(value) {
   return cleanString(value).toLowerCase();
 }
 
-function firstValue(...values) {
-  return values.find(
-    (value) => value !== null && value !== undefined && value !== ""
-  );
-}
-
 function asArray(value) {
   if (Array.isArray(value)) return value;
   if (value === null || value === undefined || value === "") return [];
   return [value];
 }
 
-function safeReadJson(key, fallback) {
-  try {
-    const saved = localStorage.getItem(key);
-    return saved ? JSON.parse(saved) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function safeWriteJson(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // The current page remains usable if browser storage is unavailable.
-  }
-}
-
-const COURSE_CATALOG = [];
-
-function courseNameFor(code) {
-  return cleanString(code) || "Unassigned";
+function isActive(record) {
+  return normalizeToken(record?.status || "Active") !== "inactive";
 }
 
 function normalizeRisk(value) {
@@ -109,55 +79,6 @@ function normalizeRisk(value) {
   if (["high", "at risk", "critical"].includes(risk)) return "High";
 
   return "Moderate";
-}
-
-function getDefaultTas() {
-  return [];
-}
-
-function getDefaultAdmins() {
-  return [];
-}
-
-function mergeDirectoryRows(savedRows, defaultRows) {
-  const result = new Map();
-
-  for (const row of defaultRows) {
-    result.set(normalizeToken(row.id), row);
-  }
-
-  if (Array.isArray(savedRows)) {
-    for (const row of savedRows) {
-      if (!row || typeof row !== "object" || !row.id) continue;
-
-      const key = normalizeToken(row.id);
-
-      result.set(key, {
-        ...(result.get(key) || {}),
-        ...row,
-      });
-    }
-  }
-
-  return Array.from(result.values());
-}
-
-function readDirectory() {
-  const saved = safeReadJson(DIRECTORY_STORAGE_KEY, {});
-
-  return {
-    tas: mergeDirectoryRows(saved?.tas, getDefaultTas()),
-    admins: mergeDirectoryRows(saved?.admins, getDefaultAdmins()),
-  };
-}
-
-function readAdminAudit() {
-  const saved = safeReadJson(ADMIN_AUDIT_STORAGE_KEY, []);
-  return Array.isArray(saved) ? saved : [];
-}
-
-function isActive(record) {
-  return normalizeToken(record?.status || "Active") !== "inactive";
 }
 
 function riskBadgeClasses(risk, isDark) {
@@ -214,344 +135,6 @@ function formatDate(value) {
   });
 }
 
-function activityItemsFromPayload(payload, sourceKey, output = [], depth = 0) {
-  if (depth > 8 || payload === null || payload === undefined) return output;
-
-  if (Array.isArray(payload)) {
-    payload.forEach((item) => {
-      if (typeof item === "string" && item.trim()) {
-        output.push({ raw: { title: item }, sourceKey });
-      } else {
-        activityItemsFromPayload(item, sourceKey, output, depth + 1);
-      }
-    });
-
-    return output;
-  }
-
-  if (typeof payload !== "object") return output;
-
-  const recordKeys = [
-    "action",
-    "actionType",
-    "type",
-    "title",
-    "student",
-    "studentId",
-    "studentName",
-    "rollNo",
-    "meetingTitle",
-    "createdAt",
-    "timestamp",
-    "scheduledAt",
-    "participants",
-    "selectedStudents",
-    "notes",
-  ];
-
-  const looksLikeRecord = recordKeys.some((key) =>
-    Object.prototype.hasOwnProperty.call(payload, key)
-  );
-
-  if (looksLikeRecord) {
-    output.push({ raw: payload, sourceKey });
-    return output;
-  }
-
-  Object.values(payload).forEach((value) => {
-    activityItemsFromPayload(value, sourceKey, output, depth + 1);
-  });
-
-  return output;
-}
-
-function readTAActivityRecords() {
-  try {
-    const records = [];
-
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      if (!key || !key.startsWith(TA_ACTIVITY_PREFIX)) continue;
-
-      const rawValue = localStorage.getItem(key);
-      if (!rawValue) continue;
-
-      try {
-        activityItemsFromPayload(JSON.parse(rawValue), key, records);
-      } catch {
-        // Ignore malformed or non-JSON values.
-      }
-    }
-
-    return records.map(({ raw, sourceKey }, index) => {
-      const studentObject =
-        raw.student && typeof raw.student === "object" ? raw.student : {};
-      const taObject = raw.ta && typeof raw.ta === "object" ? raw.ta : {};
-      const courseObject =
-        raw.course && typeof raw.course === "object" ? raw.course : {};
-
-      const studentText =
-        typeof raw.student === "string" ? raw.student : "";
-
-      const directStudentId = cleanString(
-        firstValue(
-          raw.studentId,
-          raw.rollNo,
-          raw.studentRollNo,
-          raw.learnerId,
-          studentObject.id,
-          studentObject.rollNo
-        )
-      );
-
-      const directStudentName = cleanString(
-        firstValue(
-          raw.studentName,
-          raw.learnerName,
-          studentObject.name,
-          raw.name,
-          studentText && !/^[A-Z0-9_-]+$/i.test(studentText)
-            ? studentText
-            : ""
-        )
-      );
-
-      const rawParticipants = firstValue(
-        raw.participants,
-        raw.attendees,
-        raw.students,
-        raw.selectedStudents,
-        raw.groupStudents,
-        raw.studentList
-      );
-
-      const participants = asArray(rawParticipants)
-        .filter(Boolean)
-        .map((participant) => {
-          if (
-            typeof participant === "string" ||
-            typeof participant === "number"
-          ) {
-            const text = cleanString(participant);
-            const looksLikeId = /^[A-Z0-9_-]+$/i.test(text);
-
-            return {
-              id: looksLikeId ? text : "",
-              name: looksLikeId ? "" : text,
-            };
-          }
-
-          const item = participant || {};
-
-          return {
-            id: cleanString(
-              firstValue(item.id, item.rollNo, item.studentId, item.value)
-            ),
-            name: cleanString(
-              firstValue(item.name, item.studentName, item.label)
-            ),
-          };
-        });
-
-      const studentIds = asArray(
-        firstValue(raw.studentIds, raw.participantIds, raw.rollNumbers)
-      )
-        .map(cleanString)
-        .filter(Boolean);
-
-      const participantNames = asArray(
-        firstValue(raw.participantNames, raw.studentNames)
-      )
-        .map(cleanString)
-        .filter(Boolean);
-
-      studentIds.forEach((id) => {
-        const exists = participants.some(
-          (person) => normalizeToken(person.id) === normalizeToken(id)
-        );
-
-        if (!exists) participants.push({ id, name: "" });
-      });
-
-      participantNames.forEach((name) => {
-        const exists = participants.some(
-          (person) => normalizeToken(person.name) === normalizeToken(name)
-        );
-
-        if (!exists) participants.push({ id: "", name });
-      });
-
-      if (
-        participants.length === 0 &&
-        (directStudentId || directStudentName)
-      ) {
-        participants.push({
-          id: directStudentId,
-          name: directStudentName,
-        });
-      }
-
-      const actionValue = firstValue(
-        raw.actionType,
-        raw.type,
-        raw.kind,
-        raw.eventType,
-        raw.action
-      );
-
-      const title = cleanString(
-        firstValue(
-          raw.title,
-          raw.meetingTitle,
-          raw.topic,
-          raw.actionLabel,
-          typeof actionValue === "string" ? actionValue : "",
-          "TA support activity"
-        )
-      );
-
-      const sourceTaId = sourceKey.startsWith(TA_ACTIVITY_PREFIX)
-        ? sourceKey.slice(TA_ACTIVITY_PREFIX.length)
-        : "";
-
-      const taId = cleanString(
-        firstValue(
-          raw.taId,
-          raw.actorId,
-          raw.createdById,
-          taObject.id,
-          sourceTaId
-        )
-      );
-
-      const courseCode = cleanString(
-        firstValue(
-          courseObject.code,
-          raw.courseCode,
-          raw.course_code,
-          typeof raw.course === "string" ? raw.course : ""
-        )
-      );
-
-      const timestamp = firstValue(
-        raw.timestamp,
-        raw.createdAt,
-        raw.dateTime,
-        raw.date,
-        raw.meetingDate,
-        raw.scheduledAt,
-        raw.followUpDate
-      );
-
-      const groupText = `${title} ${
-        typeof actionValue === "string" ? actionValue : ""
-      }`.toLowerCase();
-
-      const isGroup =
-        raw.isGroup === true ||
-        raw.groupMeeting === true ||
-        participants.length > 1 ||
-        groupText.includes("group");
-
-      return {
-        id: cleanString(raw.id) || `${sourceKey}-${index}`,
-        sourceKey,
-        taId,
-        taName: cleanString(
-          firstValue(
-            raw.taName,
-            raw.actorName,
-            raw.createdByName,
-            taObject.name,
-            typeof raw.createdBy === "string" ? raw.createdBy : ""
-          )
-        ),
-        action: cleanString(actionValue) || title,
-        title,
-        courseCode,
-        timestamp,
-        notes: cleanString(
-          firstValue(raw.notes, raw.description, raw.details, raw.message)
-        ),
-        outcome: cleanString(firstValue(raw.outcome, raw.result)),
-        followUp: cleanString(
-          firstValue(raw.followUp, raw.followup, raw.nextStep)
-        ),
-        studentId: directStudentId,
-        studentName: directStudentName,
-        participants,
-        isGroup,
-      };
-    });
-  } catch {
-    return [];
-  }
-}
-
-function activityMatchesStudent(activity, student) {
-  const studentId = normalizeToken(student.id || student.rollNo);
-  const studentName = normalizeToken(student.name);
-
-  if (studentId && normalizeToken(activity.studentId) === studentId) {
-    return true;
-  }
-
-  if (studentName && normalizeToken(activity.studentName) === studentName) {
-    return true;
-  }
-
-  return (activity.participants || []).some(
-    (person) =>
-      (studentId && normalizeToken(person.id) === studentId) ||
-      (studentName && normalizeToken(person.name) === studentName)
-  );
-}
-
-function activityTargetLabel(activity) {
-  const names = (activity.participants || [])
-    .map((person) => person.name || person.id)
-    .filter(Boolean);
-
-  if (activity.isGroup) {
-    return names.length
-      ? `Group · ${names.join(", ")}`
-      : "Group support activity";
-  }
-
-  return (
-    activity.studentName ||
-    activity.studentId ||
-    names[0] ||
-    "Student not specified"
-  );
-}
-
-function quizHistoryForStudent(studentId) {
-  try {
-    const target = normalizeToken(studentId);
-
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      if (!key || !key.startsWith(STUDENT_QUIZ_PREFIX)) continue;
-
-      const keyStudent = normalizeToken(
-        key.slice(STUDENT_QUIZ_PREFIX.length)
-      );
-
-      if (keyStudent !== target && !keyStudent.includes(target)) continue;
-
-      const parsed = JSON.parse(localStorage.getItem(key) || "null");
-      if (Array.isArray(parsed)) return parsed;
-      if (Array.isArray(parsed?.attempts)) return parsed.attempts;
-      if (Array.isArray(parsed?.history)) return parsed.history;
-    }
-  } catch {
-    return [];
-  }
-
-  return [];
-}
-
 function panelClasses(isDark) {
   return isDark
     ? "border-slate-800 bg-slate-900/80 shadow-black/10"
@@ -570,12 +153,6 @@ function inputClasses(isDark) {
   return isDark
     ? "border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-500 focus:border-indigo-400"
     : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-indigo-500";
-}
-
-function outlineButtonClasses(isDark) {
-  return isDark
-    ? "border-slate-700 text-slate-200 hover:bg-slate-800"
-    : "border-slate-200 text-slate-700 hover:bg-slate-50";
 }
 
 function MetricCard({ icon: Icon, label, value, note, tone, isDark }) {
@@ -734,9 +311,11 @@ function TAManagementModal({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+    if (saving) return;
     setError("");
 
     if (!name.trim() || !taId.trim() || !email.trim() || !courseCode) {
@@ -759,16 +338,21 @@ function TAManagementModal({
       return;
     }
 
-    const result = onSave({
-      name: name.trim(),
-      id: taId.trim(),
-      email: email.trim().toLowerCase(),
-      courseCode,
-      password,
-    });
+    setSaving(true);
+    try {
+      const result = await onSave({
+        name: name.trim(),
+        id: taId.trim(),
+        email: email.trim().toLowerCase(),
+        courseCode,
+        password,
+      });
 
-    if (!result?.ok) {
-      setError(result?.error || "Could not save this TA account.");
+      if (!result?.ok) {
+        setError(result?.error || "Could not save this TA account.");
+      }
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -778,8 +362,8 @@ function TAManagementModal({
       title={isEditing ? "Update TA assignment" : "Add and assign a TA"}
       subtitle={
         isEditing
-          ? "Leave the password fields empty to keep the current demo password."
-          : "Set the TA ID and initial password. The new TA can use them to sign in to the demo."
+          ? "Update TA details or course assignment. Leave password blank to keep existing password."
+          : "Set the TA ID (must match an existing student roll number) and initial password."
       }
       onClose={onClose}
     >
@@ -799,17 +383,17 @@ function TAManagementModal({
         </label>
 
         <label className="block">
-          <FieldLabel isDark={isDark}>TA ID</FieldLabel>
+          <FieldLabel isDark={isDark}>TA ID / Roll No</FieldLabel>
           <input
             type="text"
             required
             readOnly={isEditing}
             value={taId}
             onChange={(event) => setTaId(event.target.value)}
-            className={`h-11 w-full rounded-xl border px-3 text-sm outline-none ${
-              inputClasses(isDark)
-            } ${isEditing ? "cursor-not-allowed opacity-75" : ""}`}
-            placeholder="Admin-assigned TA ID"
+            className={`h-11 w-full rounded-xl border px-3 text-sm outline-none ${inputClasses(
+              isDark
+            )} ${isEditing ? "cursor-not-allowed opacity-75" : ""}`}
+            placeholder="e.g. 23F9000052"
           />
         </label>
 
@@ -892,17 +476,6 @@ function TAManagementModal({
           </p>
         )}
 
-        <div
-          className={`rounded-xl border p-3 text-xs leading-5 ${
-            isDark
-              ? "border-amber-400/20 bg-amber-400/10 text-amber-100"
-              : "border-amber-200 bg-amber-50 text-amber-900"
-          }`}
-        >
-          Demo only: credentials are kept in this browser and are not a secure
-          account system. Real account provisioning needs a backend.
-        </div>
-
         <div className="flex justify-end gap-3 pt-2">
           <button
             type="button"
@@ -917,9 +490,10 @@ function TAManagementModal({
           </button>
           <button
             type="submit"
-            className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700"
+            disabled={saving}
+            className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
           >
-            {isEditing ? "Save assignment" : "Add and assign"}
+            {saving ? "Saving…" : isEditing ? "Save assignment" : "Add and assign"}
           </button>
         </div>
       </form>
@@ -935,9 +509,11 @@ function AdminManagementModal({ theme, onClose, onSave }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+    if (saving) return;
     setError("");
 
     if (!name.trim() || !adminId.trim() || !email.trim() || !password) {
@@ -955,15 +531,20 @@ function AdminManagementModal({ theme, onClose, onSave }) {
       return;
     }
 
-    const result = onSave({
-      name: name.trim(),
-      id: adminId.trim(),
-      email: email.trim().toLowerCase(),
-      password,
-    });
+    setSaving(true);
+    try {
+      const result = await onSave({
+        name: name.trim(),
+        id: adminId.trim(),
+        email: email.trim().toLowerCase(),
+        password,
+      });
 
-    if (!result?.ok) {
-      setError(result?.error || "Could not save this admin account.");
+      if (!result?.ok) {
+        setError(result?.error || "Could not save this admin account.");
+      }
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -971,7 +552,7 @@ function AdminManagementModal({ theme, onClose, onSave }) {
     <Modal
       theme={theme}
       title="Add an administrator"
-      subtitle="Set the new administrator's ID and initial demo password."
+      subtitle="Set the new administrator's ID and initial password."
       onClose={onClose}
     >
       <form onSubmit={handleSubmit} className="mt-6 space-y-4">
@@ -999,7 +580,7 @@ function AdminManagementModal({ theme, onClose, onSave }) {
             className={`h-11 w-full rounded-xl border px-3 text-sm outline-none ${inputClasses(
               isDark
             )}`}
-            placeholder="Admin-assigned ID"
+            placeholder="e.g. ADM-002"
           />
         </label>
 
@@ -1062,17 +643,6 @@ function AdminManagementModal({ theme, onClose, onSave }) {
           </p>
         )}
 
-        <div
-          className={`rounded-xl border p-3 text-xs leading-5 ${
-            isDark
-              ? "border-amber-400/20 bg-amber-400/10 text-amber-100"
-              : "border-amber-200 bg-amber-50 text-amber-900"
-          }`}
-        >
-          Demo only: the password is stored in this browser and is not secure.
-          Real account provisioning needs a backend.
-        </div>
-
         <div className="flex justify-end gap-3 pt-2">
           <button
             type="button"
@@ -1087,9 +657,10 @@ function AdminManagementModal({ theme, onClose, onSave }) {
           </button>
           <button
             type="submit"
-            className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700"
+            disabled={saving}
+            className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
           >
-            Add admin
+            {saving ? "Adding…" : "Add admin"}
           </button>
         </div>
       </form>
@@ -1190,7 +761,7 @@ function CourseTAsModal({ theme, course, tas, onClose, onAssign }) {
                 : "border-slate-200 bg-slate-50 text-slate-500"
             }`}
           >
-            No TAs are currently assigned to this course in the demo directory.
+            No TAs are currently assigned to this course.
           </p>
         )}
 
@@ -1220,13 +791,58 @@ function CourseTAsModal({ theme, course, tas, onClose, onAssign }) {
   );
 }
 
-function StudentDetailsModal({ theme, student, activities, onClose }) {
+function StudentDetailsModal({ theme, student, onClose }) {
   const isDark = theme === "dark";
-  const studentActivities = activities.filter((activity) =>
-    activityMatchesStudent(activity, student)
-  );
+  const [detail, setDetail] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(true);
 
-  const quizAttempts = quizHistoryForStudent(student.id);
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingDetail(true);
+
+    apiRequest(`/admin/students/${encodeURIComponent(student.rollNo || student.id)}`)
+      .then((res) => {
+        if (!cancelled) setDetail(res);
+      })
+      .catch(() => {
+        if (!cancelled) setDetail(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDetail(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [student.id, student.rollNo]);
+
+  const courseRows = useMemo(() => {
+    const rawProgress = asArray(detail?.progress?.course_progress);
+    return rawProgress.map((item) => ({
+      code: item.course_code || "—",
+      name: item.course_name || item.course_code || "Course",
+      riskLevel: student.overallRisk,
+      progress: item.progress_percent,
+      assessments: {
+        gaa: { score: item.gaa_score, applicable: true },
+        oppe1: { score: item.oppe1_score, applicable: true },
+        oppe2: { score: item.oppe2_score, applicable: true },
+        endTerm: { score: item.et_score, applicable: true },
+      },
+    }));
+  }, [detail, student.overallRisk]);
+
+  const projectRows = useMemo(() => {
+    return asArray(detail?.progress?.project_progress);
+  }, [detail]);
+
+  const quizAttempts = useMemo(() => {
+    return asArray(detail?.quiz_history);
+  }, [detail]);
+
+  const supportRows = useMemo(() => {
+    return asArray(detail?.support_history);
+  }, [detail]);
 
   const innerPanel = isDark
     ? "border-slate-800 bg-slate-900/70"
@@ -1235,7 +851,7 @@ function StudentDetailsModal({ theme, student, activities, onClose }) {
   return (
     <Modal
       theme={theme}
-      title={student.name}
+      title={detail?.name || student.name}
       subtitle={`${student.rollNo} · Student profile`}
       onClose={onClose}
       wide
@@ -1245,32 +861,34 @@ function StudentDetailsModal({ theme, student, activities, onClose }) {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className={`text-sm font-bold ${headingClasses(isDark)}`}>
-                {student.name}
+                {detail?.name || student.name}
               </p>
               <p className={`mt-1 text-xs ${mutedClasses(isDark)}`}>
                 {student.rollNo}
               </p>
 
               <div className="mt-3 space-y-1">
-                {student.email && (
+                {(detail?.email || student.email) && (
                   <p
                     className={`flex items-center gap-2 text-xs ${mutedClasses(
                       isDark
                     )}`}
                   >
                     <Mail className="h-3.5 w-3.5" />
-                    {student.email}
+                    {detail?.email || student.email}
                   </p>
                 )}
-                {student.phone && (
+                {(detail?.phone || student.phone) && (
                   <p className={`text-xs ${mutedClasses(isDark)}`}>
-                    {student.phone}
+                    {detail?.phone || student.phone}
                   </p>
                 )}
-                {student.academicLevel && (
+                {(detail?.level || student.academicLevel) && (
                   <p className={`text-xs ${mutedClasses(isDark)}`}>
-                    {student.academicLevel}
-                    {student.currentTerm ? ` · ${student.currentTerm}` : ""}
+                    Level {detail?.level || student.academicLevel}
+                    {(detail?.admission_term || student.currentTerm)
+                      ? ` · ${detail?.admission_term || student.currentTerm}`
+                      : ""}
                   </p>
                 )}
               </div>
@@ -1282,181 +900,160 @@ function StudentDetailsModal({ theme, student, activities, onClose }) {
                   isDark
                 )}`}
               >
-                Profile-level demo label
+                Calculated risk
               </p>
-              <RiskBadge risk={student.overallRisk} isDark={isDark} />
+              <RiskBadge
+                risk={detail?.risk_information?.risk_level || detail?.risk || student.overallRisk}
+                isDark={isDark}
+              />
             </div>
           </div>
 
-          <p className={`mt-4 text-xs leading-5 ${mutedClasses(isDark)}`}>
-            Risk labels are demo placeholders; official risk criteria have not
-            been confirmed.
-          </p>
-        </section>
-
-        <section>
-          <div className="mb-3">
-            <h3 className={`text-sm font-extrabold ${headingClasses(isDark)}`}>
-              Courses · {student.courses.length}
-            </h3>
-            <p className={`mt-1 text-xs ${mutedClasses(isDark)}`}>
-              All course records attached to this student's ID are shown here.
-              Pending results are not shown as zero.
-            </p>
-          </div>
-
-          {student.courses.length > 0 ? (
-            <div className="grid gap-3 lg:grid-cols-2">
-              {student.courses.map((course) => (
-                <article
-                  key={`${student.id}-${course.code}`}
-                  className={`rounded-2xl border p-4 ${innerPanel}`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-500">
-                        {course.code}
-                      </p>
-                      <h4
-                        className={`mt-1 text-sm font-bold ${headingClasses(
-                          isDark
-                        )}`}
-                      >
-                        {course.name}
-                      </h4>
-                    </div>
-                    <RiskBadge risk={course.riskLevel} isDark={isDark} />
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-2 gap-2">
-                    {ASSESSMENTS.map(([label, key]) => (
-                      <div
-                        key={key}
-                        className={`rounded-xl border p-2.5 ${
-                          isDark
-                            ? "border-slate-800 bg-slate-950/70"
-                            : "border-slate-200 bg-white"
-                        }`}
-                      >
-                        <p
-                          className={`text-[10px] font-semibold ${mutedClasses(
-                            isDark
-                          )}`}
-                        >
-                          {label}
-                        </p>
-                        <p
-                          className={`mt-1 text-xs font-bold ${headingClasses(
-                            isDark
-                          )}`}
-                        >
-                          {displayAssessment(course.assessments?.[key])}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-
-                  {course.progress !== null &&
-                    course.progress !== undefined && (
-                      <p className={`mt-3 text-xs ${mutedClasses(isDark)}`}>
-                        Sample progress: {course.progress}%
-                      </p>
-                    )}
-
-                  {(course.alerts || []).length > 0 && (
-                    <div className="mt-3 space-y-2">
-                      {course.alerts.map((alert) => (
-                        <div
-                          key={alert.id || alert.title}
-                          className={`rounded-xl border p-3 text-xs leading-5 ${
-                            isDark
-                              ? "border-amber-400/20 bg-amber-400/10 text-amber-100"
-                              : "border-amber-200 bg-amber-50 text-amber-900"
-                          }`}
-                        >
-                          <strong>{alert.title}</strong>
-                          <p className="mt-1">{alert.message}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className={`rounded-2xl border p-4 text-sm ${innerPanel}`}>
-              No course records are available in this sample profile.
+          {detail?.risk_information?.message && (
+            <p className={`mt-4 text-xs leading-5 ${mutedClasses(isDark)}`}>
+              {detail.risk_information.message}
             </p>
           )}
         </section>
 
-        {isMainDemoStudent ? (
+        {loadingDetail ? (
+          <p className={`text-sm ${mutedClasses(isDark)}`}>
+            Loading student academic details…
+          </p>
+        ) : (
           <>
+            <section>
+              <div className="mb-3">
+                <h3 className={`text-sm font-extrabold ${headingClasses(isDark)}`}>
+                  Course progress · {courseRows.length}
+                </h3>
+              </div>
+
+              {courseRows.length > 0 ? (
+                <div className="grid gap-3 lg:grid-cols-2">
+                  {courseRows.map((course, idx) => (
+                    <article
+                      key={`${student.id}-${course.code}-${idx}`}
+                      className={`rounded-2xl border p-4 ${innerPanel}`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-500">
+                            {course.code}
+                          </p>
+                          <h4
+                            className={`mt-1 text-sm font-bold ${headingClasses(
+                              isDark
+                            )}`}
+                          >
+                            {course.name}
+                          </h4>
+                        </div>
+                        <RiskBadge risk={course.riskLevel} isDark={isDark} />
+                      </div>
+
+                      <div className="mt-4 grid grid-cols-2 gap-2">
+                        {ASSESSMENTS.map(([label, key]) => (
+                          <div
+                            key={key}
+                            className={`rounded-xl border p-2.5 ${
+                              isDark
+                                ? "border-slate-800 bg-slate-950/70"
+                                : "border-slate-200 bg-white"
+                            }`}
+                          >
+                            <p
+                              className={`text-[10px] font-semibold ${mutedClasses(
+                                isDark
+                              )}`}
+                            >
+                              {label}
+                            </p>
+                            <p
+                              className={`mt-1 text-xs font-bold ${headingClasses(
+                                isDark
+                              )}`}
+                            >
+                              {displayAssessment(course.assessments?.[key])}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+
+                      {course.progress !== null &&
+                        course.progress !== undefined && (
+                          <p className={`mt-3 text-xs ${mutedClasses(isDark)}`}>
+                            Progress: {course.progress}%
+                          </p>
+                        )}
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className={`rounded-2xl border p-4 text-sm ${innerPanel}`}>
+                  No course enrollment records found for this student.
+                </p>
+              )}
+            </section>
+
             <section>
               <h3
                 className={`mb-3 text-sm font-extrabold ${headingClasses(
                   isDark
                 )}`}
               >
-                Project records
+                Project records · {projectRows.length}
               </h3>
 
-              <div className="grid gap-3 md:grid-cols-2">
-                {(student.projects || []).map((project) => (
-                  <article
-                    key={project.projectCode}
-                    className={`rounded-2xl border p-4 ${innerPanel}`}
-                  >
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-violet-500">
-                      {project.projectCode}
-                    </p>
-                    <h4
-                      className={`mt-1 text-sm font-bold ${headingClasses(
-                        isDark
-                      )}`}
+              {projectRows.length > 0 ? (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {projectRows.map((project, idx) => (
+                    <article
+                      key={project.project_code || idx}
+                      className={`rounded-2xl border p-4 ${innerPanel}`}
                     >
-                      {project.projectName}
-                    </h4>
-                    <div
-                      className={`mt-3 space-y-1 text-xs ${mutedClasses(
-                        isDark
-                      )}`}
-                    >
-                      <p>
-                        Level 1 viva: {displayScore(project.level1VivaScore)}
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-violet-500">
+                        {project.project_code}
                       </p>
-                      <p>
-                        Level 2 viva: {displayScore(project.level2VivaScore)}
-                      </p>
-                      <p>
-                        Prerequisites:{" "}
-                        {(project.prerequisites || []).join(", ") ||
-                          "None listed"}
-                      </p>
-                      <p>
-                        Corequisites:{" "}
-                        {(project.corequisites || []).join(", ") ||
-                          "None listed"}
-                      </p>
-                    </div>
-                  </article>
-                ))}
-              </div>
+                      <h4
+                        className={`mt-1 text-sm font-bold ${headingClasses(
+                          isDark
+                        )}`}
+                      >
+                        {project.project_name || project.project_code}
+                      </h4>
+                      <div
+                        className={`mt-3 space-y-1 text-xs ${mutedClasses(
+                          isDark
+                        )}`}
+                      >
+                        <p>
+                          Level 1 viva: {displayScore(project.level_1_viva_score)}
+                        </p>
+                        <p>
+                          Level 2 viva: {displayScore(project.level_2_viva_score)}
+                        </p>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className={`rounded-2xl border p-4 text-sm ${innerPanel}`}>
+                  No project progress records found for this student.
+                </p>
+              )}
             </section>
 
             <section className={`rounded-2xl border p-4 ${innerPanel}`}>
               <h3 className={`text-sm font-extrabold ${headingClasses(isDark)}`}>
-                Policy quiz history
+                Policy quiz history · {quizAttempts.length}
               </h3>
-              <p className={`mt-1 text-xs ${mutedClasses(isDark)}`}>
-                Sample quiz status: Not recorded
-              </p>
 
               {quizAttempts.length > 0 ? (
                 <div className="mt-3 space-y-2">
                   {quizAttempts.map((attempt, index) => (
                     <div
-                      key={attempt.id || `${student.id}-quiz-${index}`}
+                      key={attempt.attempt_id || `${student.id}-quiz-${index}`}
                       className={`rounded-xl border p-3 text-xs ${
                         isDark
                           ? "border-slate-800 bg-slate-950/70"
@@ -1464,107 +1061,79 @@ function StudentDetailsModal({ theme, student, activities, onClose }) {
                       }`}
                     >
                       <p className={`font-bold ${headingClasses(isDark)}`}>
-                        Attempt {index + 1}
+                        {attempt.quiz_title || `Attempt ${index + 1}`}
                         {attempt.score !== undefined && attempt.score !== null
-                          ? ` · ${attempt.score}`
+                          ? ` · ${attempt.score}/${attempt.total_marks ?? "—"}`
                           : ""}
                       </p>
                       <p className={`mt-1 ${mutedClasses(isDark)}`}>
-                        {formatDate(
-                          attempt.completedAt ||
-                            attempt.timestamp ||
-                            attempt.date
-                        )}
+                        {attempt.status} · {attempt.submitted_at || attempt.started_at || ""}
                       </p>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className={`mt-3 text-xs ${mutedClasses(isDark)}`}>
-                  No browser-local quiz attempts were found for this demo
-                  student.
+                <p className={`mt-2 text-xs ${mutedClasses(isDark)}`}>
+                  No quiz attempts recorded for this student.
+                </p>
+              )}
+            </section>
+
+            <section>
+              <div className="mb-3">
+                <h3 className={`text-sm font-extrabold ${headingClasses(isDark)}`}>
+                  TA support history · {supportRows.length}
+                </h3>
+              </div>
+
+              {supportRows.length > 0 ? (
+                <div className="space-y-3">
+                  {supportRows.map((record) => (
+                    <article
+                      key={record.support_id}
+                      className={`rounded-2xl border p-4 ${innerPanel}`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className={`text-sm font-bold ${headingClasses(isDark)}`}>
+                            {record.issue}
+                          </p>
+                          <p className={`mt-1 text-xs ${mutedClasses(isDark)}`}>
+                            {record.ta_name || record.ta_id || "Teaching Assistant"} · {record.status}
+                          </p>
+                        </div>
+                        <p className={`text-xs ${mutedClasses(isDark)}`}>
+                          {record.created_at}
+                        </p>
+                      </div>
+
+                      {record.action_taken && (
+                        <p className={`mt-2 text-xs ${mutedClasses(isDark)}`}>
+                          Action taken: {record.action_taken}
+                        </p>
+                      )}
+                      {record.recommendation && (
+                        <p className={`mt-1 text-xs ${mutedClasses(isDark)}`}>
+                          Recommendation: {record.recommendation}
+                        </p>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p
+                  className={`rounded-2xl border p-4 text-sm ${
+                    isDark
+                      ? "border-slate-800 bg-slate-900/70 text-slate-400"
+                      : "border-slate-200 bg-slate-50 text-slate-500"
+                  }`}
+                >
+                  No support records recorded for this student.
                 </p>
               )}
             </section>
           </>
-        ) : (
-          <section className={`rounded-2xl border p-4 ${innerPanel}`}>
-            <h3 className={`text-sm font-extrabold ${headingClasses(isDark)}`}>
-              Projects and quiz records
-            </h3>
-            <p className={`mt-2 text-xs leading-5 ${mutedClasses(isDark)}`}>
-              These records are not included in this sample profile.
-            </p>
-          </section>
         )}
-
-        <section>
-          <div className="mb-3">
-            <h3 className={`text-sm font-extrabold ${headingClasses(isDark)}`}>
-              TA support history
-            </h3>
-            <p className={`mt-1 text-xs ${mutedClasses(isDark)}`}>
-              Matching records found in this browser's TA activity storage.
-            </p>
-          </div>
-
-          {studentActivities.length > 0 ? (
-            <div className="space-y-3">
-              {studentActivities.map((activity) => (
-                <article
-                  key={activity.id}
-                  className={`rounded-2xl border p-4 ${innerPanel}`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className={`text-sm font-bold ${headingClasses(isDark)}`}>
-                        {activity.title}
-                      </p>
-                      <p className={`mt-1 text-xs ${mutedClasses(isDark)}`}>
-                        {activity.taName || activity.taId || "Teaching Assistant"}
-                        {activity.courseCode ? ` · ${activity.courseCode}` : ""}
-                      </p>
-                    </div>
-                    <p className={`text-xs ${mutedClasses(isDark)}`}>
-                      {formatDate(activity.timestamp)}
-                    </p>
-                  </div>
-
-                  {activity.notes && (
-                    <p
-                      className={`mt-3 text-xs leading-5 ${mutedClasses(
-                        isDark
-                      )}`}
-                    >
-                      {activity.notes}
-                    </p>
-                  )}
-                  {activity.outcome && (
-                    <p className={`mt-2 text-xs ${mutedClasses(isDark)}`}>
-                      Outcome: {activity.outcome}
-                    </p>
-                  )}
-                  {activity.followUp && (
-                    <p className={`mt-2 text-xs ${mutedClasses(isDark)}`}>
-                      Follow-up: {activity.followUp}
-                    </p>
-                  )}
-                </article>
-              ))
-            }
-            </div>
-          ) : (
-            <p
-              className={`rounded-2xl border p-4 text-sm ${
-                isDark
-                  ? "border-slate-800 bg-slate-900/70 text-slate-400"
-                  : "border-slate-200 bg-slate-50 text-slate-500"
-              }`}
-            >
-              No matching TA activity was found in this browser.
-            </p>
-          )}
-        </section>
       </div>
     </Modal>
   );
@@ -1575,9 +1144,14 @@ export default function AdminDashboard({ user, theme = "light" }) {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [directory, setDirectory] = useState(readDirectory);
-  const [adminAudit, setAdminAudit] = useState(readAdminAudit);
-  const [rawTAActivities, setRawTAActivities] = useState(readTAActivityRecords);
+  const [dashboardSummary, setDashboardSummary] = useState(null);
+  const [students, setStudents] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [tas, setTas] = useState([]);
+  const [admins, setAdmins] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const [studentSearch, setStudentSearch] = useState("");
   const [studentRiskFilter, setStudentRiskFilter] = useState("All");
@@ -1600,7 +1174,6 @@ export default function AdminDashboard({ user, theme = "light" }) {
   const routeParts = location.pathname.split("/").filter(Boolean);
   const routeKey = routeParts[routeParts.length - 1] || "admin";
 
-  // Redirect old intervention-page navigation to the overview content.
   const page =
     routeKey === "admin" || routeKey === "interventions"
       ? "overview"
@@ -1608,71 +1181,83 @@ export default function AdminDashboard({ user, theme = "light" }) {
 
   const pageDetails = PAGE_DETAILS[page] || PAGE_DETAILS.overview;
 
-  const [students, setStudents] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const courses = useMemo(() => {
-    const map = new Map();
-    for (const ta of directory.tas) {
-      if (ta.courseCode && !map.has(ta.courseCode)) {
-        map.set(ta.courseCode, {
-          code: ta.courseCode,
-          name: ta.courseName || ta.courseCode,
-          credits: null,
-        });
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code));
-  }, [directory.tas]);
+  async function refreshAdminData() {
+    setError("");
+    const [
+      dashRes,
+      studentsRes,
+      coursesRes,
+      tasRes,
+      adminsRes,
+      auditRes,
+    ] = await Promise.all([
+      apiRequest("/admin/dashboard"),
+      apiRequest("/admin/students"),
+      apiRequest("/admin/courses"),
+      apiRequest("/admin/tas"),
+      apiRequest("/admin/admins"),
+      apiRequest("/admin/audit-logs"),
+    ]);
+
+    setDashboardSummary(dashRes || null);
+
+    setStudents(
+      (studentsRes.students || []).map((s) => ({
+        id: s.roll_no,
+        rollNo: s.roll_no,
+        name: s.name || s.roll_no,
+        email: s.email || "",
+        phone: s.phone || "",
+        academicLevel: s.level || "",
+        currentTerm: s.level_start_term || s.admission_term || "",
+        overallRisk: normalizeRisk(s.risk),
+        courses: [],
+      }))
+    );
+
+    setCourses(
+      (coursesRes.courses || []).map((c) => ({
+        code: c.course_code,
+        name: c.course_name || c.course_code,
+        credits: c.credits ?? null,
+        studentCount: c.student_count ?? 0,
+        riskSummary: c.risk_summary || { High: 0, Moderate: 0, Low: 0 },
+        assignedTas: c.assigned_tas || [],
+      }))
+    );
+
+    setTas(
+      (tasRes.tas || []).map((t) => ({
+        id: t.roll_no,
+        name: t.name,
+        email: t.email || "",
+        phone: t.phone || "",
+        courseCode: t.course_code || "",
+        courseName: t.course_code || "Unassigned",
+        assignedCourseCodes: t.assigned_course_codes || [],
+        status: t.status || "Active",
+      }))
+    );
+
+    setAdmins(
+      (adminsRes.admins || []).map((a) => ({
+        id: a.login_id,
+        adminId: a.admin_id,
+        name: a.name,
+        email: a.email || "",
+        phone: a.phone || "",
+        status: "Active",
+      }))
+    );
+
+    setAuditLogs(auditRes.audit_logs || []);
+  }
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    setError("");
 
-    Promise.all([
-      apiRequest("/admin/students"),
-      apiRequest("/admin/tas"),
-      apiRequest("/admin/admins"),
-    ])
-      .then(([studentsRes, tasRes, adminsRes]) => {
-        if (cancelled) return;
-
-        const apiStudents = (studentsRes.students || []).map((s) => ({
-          id: s.roll_no,
-          rollNo: s.roll_no,
-          name: s.name || s.roll_no,
-          email: s.email || "",
-          phone: s.phone || "",
-          academicLevel: s.level || "",
-          currentTerm: s.level_start_term || s.admission_term || "",
-          overallRisk: normalizeRisk(s.risk),
-          riskReason: s.risk_information?.status || "",
-          courses: [],
-        }));
-
-        const apiTas = (tasRes.tas || []).map((t) => ({
-          id: t.roll_no,
-          name: t.name,
-          email: t.email || "",
-          phone: t.phone || "",
-          courseCode: t.course_code || "",
-          courseName: t.course_code || "Unassigned",
-          status: "Active",
-        }));
-
-        const apiAdmins = (adminsRes.admins || []).map((a) => ({
-          id: a.login_id,
-          adminId: a.admin_id,
-          name: a.name,
-          email: a.email || "",
-          phone: a.phone || "",
-          status: "Active",
-        }));
-
-        setStudents(apiStudents);
-        setDirectory({ tas: apiTas, admins: apiAdmins });
-      })
+    refreshAdminData()
       .catch((err) => {
         if (!cancelled) setError(err.message || "Could not load admin data.");
       })
@@ -1682,46 +1267,6 @@ export default function AdminDashboard({ user, theme = "light" }) {
 
     return () => {
       cancelled = true;
-    };
-  }, []);
-
-  const activeTAs = directory.tas.filter(isActive);
-  const activeAdmins = directory.admins.filter(isActive);
-
-  const taActivities = useMemo(
-    () =>
-      rawTAActivities.map((activity) => {
-        const knownTA = directory.tas.find(
-          (ta) => normalizeToken(ta.id) === normalizeToken(activity.taId)
-        );
-
-        return {
-          ...activity,
-          taName: activity.taName || knownTA?.name || activity.taId || "",
-        };
-      }),
-    [rawTAActivities, directory.tas]
-  );
-
-  useEffect(() => {
-    safeWriteJson(DIRECTORY_STORAGE_KEY, directory);
-  }, [directory]);
-
-  useEffect(() => {
-    safeWriteJson(ADMIN_AUDIT_STORAGE_KEY, adminAudit);
-  }, [adminAudit]);
-
-  useEffect(() => {
-    function refreshTAActivities() {
-      setRawTAActivities(readTAActivityRecords());
-    }
-
-    const interval = window.setInterval(refreshTAActivities, 5000);
-    window.addEventListener("storage", refreshTAActivities);
-
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener("storage", refreshTAActivities);
     };
   }, []);
 
@@ -1742,21 +1287,6 @@ export default function AdminDashboard({ user, theme = "light" }) {
     window.setTimeout(() => setNotice(""), 3500);
   }
 
-  function addAuditEntry(action, target, details) {
-    const entry = {
-      id: `admin-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      source: "Admin change",
-      actorName: user?.name || "Administrator",
-      actorId: user?.id || "",
-      action,
-      target,
-      details,
-      timestamp: new Date().toISOString(),
-    };
-
-    setAdminAudit((current) => [entry, ...current].slice(0, 500));
-  }
-
   function goToStudents(filters = {}) {
     const params = new URLSearchParams();
 
@@ -1773,47 +1303,30 @@ export default function AdminDashboard({ user, theme = "light" }) {
     navigate(`/dashboard/admin/students${query ? `?${query}` : ""}`);
   }
 
-  const allCourseRecords = useMemo(
-    () =>
-      students.flatMap((student) =>
-        student.courses.map((course) => ({
-          student,
-          course,
-          risk: normalizeRisk(course.riskLevel),
-        }))
-      ),
-    [students]
-  );
+  const activeTAs = tas.filter(isActive);
+  const activeAdmins = admins.filter(isActive);
 
   const riskCounts = useMemo(() => {
-    const counts = { High: 0, Moderate: 0, Low: 0 };
-
-    if (allCourseRecords.length > 0) {
-      allCourseRecords.forEach((record) => {
-        counts[record.risk] += 1;
-      });
-    } else {
-      students.forEach((student) => {
-        if (counts[student.overallRisk] !== undefined) {
-          counts[student.overallRisk] += 1;
-        }
-      });
+    if (dashboardSummary?.risk_summary) {
+      return {
+        High: dashboardSummary.risk_summary.High ?? 0,
+        Moderate: dashboardSummary.risk_summary.Medium ?? 0,
+        Low: dashboardSummary.risk_summary.Low ?? 0,
+      };
     }
 
+    const counts = { High: 0, Moderate: 0, Low: 0 };
+    students.forEach((student) => {
+      if (counts[student.overallRisk] !== undefined) {
+        counts[student.overallRisk] += 1;
+      }
+    });
     return counts;
-  }, [allCourseRecords, students]);
+  }, [dashboardSummary, students]);
 
-  const highRiskStudentCount = useMemo(
-    () =>
-      allCourseRecords.length > 0
-        ? new Set(
-            allCourseRecords
-              .filter((record) => record.risk === "High")
-              .map((record) => record.student.id)
-          ).size
-        : students.filter((student) => student.overallRisk === "High").length,
-    [allCourseRecords, students]
-  );
+  const highRiskStudentCount =
+    dashboardSummary?.high_risk_students ??
+    students.filter((student) => student.overallRisk === "High").length;
 
   const filteredStudents = useMemo(() => {
     const query = normalizeToken(studentSearch);
@@ -1825,33 +1338,22 @@ export default function AdminDashboard({ user, theme = "light" }) {
         student.rollNo,
         student.email,
         student.phone,
-        ...student.courses.flatMap((course) => [course.code, course.name]),
       ]
         .join(" ")
         .toLowerCase();
 
       const matchesSearch = !query || searchableText.includes(query);
-
       const matchesRisk =
-        studentRiskFilter === "All" ||
-        (student.courses.length > 0
-          ? student.courses.some(
-              (course) => normalizeRisk(course.riskLevel) === studentRiskFilter
-            )
-          : student.overallRisk === studentRiskFilter);
-
+        studentRiskFilter === "All" || student.overallRisk === studentRiskFilter;
       const matchesCourse =
         studentCourseFilter === "All" ||
-        student.courses.some((course) => course.code === studentCourseFilter);
+        courses
+          .find((c) => c.code === studentCourseFilter)
+          ?.assignedTas?.some((t) => t.course_code === studentCourseFilter);
 
       return matchesSearch && matchesRisk && matchesCourse;
     });
-  }, [
-    students,
-    studentSearch,
-    studentRiskFilter,
-    studentCourseFilter,
-  ]);
+  }, [students, studentSearch, studentRiskFilter, studentCourseFilter, courses]);
 
   const selectedStudents = useMemo(
     () =>
@@ -1866,43 +1368,16 @@ export default function AdminDashboard({ user, theme = "light" }) {
     );
 
   const auditRows = useMemo(() => {
-    const adminRows = adminAudit.map((entry) => ({
-      id: entry.id,
-      source: "Admin change",
-      actorName: entry.actorName || "Administrator",
-      action: entry.action || "Admin change",
-      target: entry.target || "—",
-      details: entry.details || "",
-      timestamp: entry.timestamp,
+    return auditLogs.map((entry) => ({
+      id: entry.log_id,
+      source: entry.entity_type || "Admin",
+      actorName: entry.actor_name || entry.actor_login_id || "Administrator",
+      action: entry.action || "Action",
+      target: entry.entity_id || "—",
+      details: entry.description || "",
+      timestamp: entry.created_at,
     }));
-
-    const taRows = taActivities.map((activity) => ({
-      id: `ta-${activity.id}`,
-      source: "TA support activity",
-      actorName: activity.taName || activity.taId || "Teaching Assistant",
-      action: activity.title || activity.action || "Support activity",
-      target: activityTargetLabel(activity),
-      details: [
-        activity.courseCode ? `Course: ${activity.courseCode}` : "",
-        activity.outcome ? `Outcome: ${activity.outcome}` : "",
-        activity.notes || "",
-        activity.followUp ? `Follow-up: ${activity.followUp}` : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      timestamp: activity.timestamp,
-    }));
-
-    return [...adminRows, ...taRows].sort((a, b) => {
-      const timeA = a.timestamp ? new Date(a.timestamp).getTime() : 0;
-      const timeB = b.timestamp ? new Date(b.timestamp).getTime() : 0;
-
-      return (
-        (Number.isNaN(timeB) ? 0 : timeB) -
-        (Number.isNaN(timeA) ? 0 : timeA)
-      );
-    });
-  }, [adminAudit, taActivities]);
+  }, [auditLogs]);
 
   const filteredAuditRows = useMemo(() => {
     const query = normalizeToken(auditSearch);
@@ -1969,7 +1444,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
         return;
       }
     } catch {
-      // Use the fallback copy method below.
+      // Fallback below
     }
 
     try {
@@ -1979,10 +1454,8 @@ export default function AdminDashboard({ user, theme = "light" }) {
       textarea.style.opacity = "0";
       document.body.appendChild(textarea);
       textarea.select();
-
       const copied = document.execCommand("copy");
       textarea.remove();
-
       showNotice(
         copied
           ? `${recipients.length} email address${
@@ -1996,252 +1469,103 @@ export default function AdminDashboard({ user, theme = "light" }) {
   }
 
   async function handleSaveTA(values) {
-    const normalizedEmail = normalizeToken(values.email);
-    const normalizedId = normalizeToken(values.id);
+    const isEditing = Boolean(taModalState.record);
+    const targetId = isEditing ? taModalState.record.id : values.id;
 
-    const existing = taModalState.record
-      ? directory.tas.find(
-          (ta) =>
-            normalizeToken(ta.id) ===
-            normalizeToken(taModalState.record.id)
-        )
-      : directory.tas.find((ta) => normalizeToken(ta.id) === normalizedId);
-
-    const duplicateEmail = directory.tas.find(
-      (ta) =>
-        normalizeToken(ta.email) === normalizedEmail &&
-        normalizeToken(ta.id) !== normalizeToken(existing?.id)
-    );
-
-    if (duplicateEmail) {
-      return {
-        ok: false,
-        error: "That email is already used by another TA record.",
-      };
-    }
-
-    const duplicateId = directory.tas.find(
-      (ta) =>
-        normalizeToken(ta.id) === normalizedId &&
-        normalizeToken(ta.id) !== normalizeToken(existing?.id)
-    );
-
-    if (duplicateId) {
-      return {
-        ok: false,
-        error: "That TA ID is already used by another TA record.",
-      };
-    }
-
-    const courseName = courseNameFor(values.courseCode);
-
-    if (!existing) {
-      try {
+    try {
+      if (isEditing) {
+        const payload = {
+          name: values.name,
+          email: values.email,
+          course_codes: [values.courseCode],
+          status: "Active",
+        };
+        if (values.password) {
+          payload.password = values.password;
+        }
+        await apiRequest(`/admin/tas/${encodeURIComponent(targetId)}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+      } else {
         await apiRequest("/admin/tas", {
           method: "POST",
           body: JSON.stringify({
             roll_no: values.id,
             name: values.name,
-            email: normalizedEmail,
+            email: values.email,
             password: values.password,
-            course_code: values.courseCode,
+            course_codes: [values.courseCode],
           }),
         });
-      } catch (err) {
-        return { ok: false, error: err.message };
       }
+
+      await refreshAdminData();
+      setTAModalState({ open: false, record: null, courseCode: "" });
+      showNotice(isEditing ? "TA assignment updated." : "TA added and assigned.");
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message };
     }
-
-    const nextRecord = {
-      ...(existing || {}),
-      id: values.id,
-      name: values.name,
-      email: normalizedEmail,
-      courseCode: values.courseCode,
-      courseName,
-      status: "Active",
-    };
-
-    setDirectory((current) => {
-      const existingIndex = current.tas.findIndex(
-        (ta) => normalizeToken(ta.id) === normalizeToken(existing?.id)
-      );
-
-      if (existingIndex < 0) {
-        return { ...current, tas: [...current.tas, nextRecord] };
-      }
-
-      return {
-        ...current,
-        tas: current.tas.map((ta, index) =>
-          index === existingIndex ? nextRecord : ta
-        ),
-      };
-    });
-
-    const action = existing
-      ? "TA record or course assignment updated"
-      : "TA added and assigned";
-
-    addAuditEntry(
-      action,
-      values.name,
-      `${values.id} · ${normalizedEmail} · ${values.courseCode} ${courseName}`
-    );
-
-    setTAModalState({ open: false, record: null, courseCode: "" });
-    showNotice(existing ? "TA assignment updated." : "TA added and assigned.");
-
-    return { ok: true };
   }
 
   async function handleRemoveTA() {
     if (!taToRemove) return;
 
-    const previousCourse = taToRemove.courseCode
-      ? `${taToRemove.courseCode} ${taToRemove.courseName || ""}`.trim()
-      : "No course assigned";
-
     try {
       await apiRequest(`/admin/tas/${encodeURIComponent(taToRemove.id)}`, {
         method: "DELETE",
       });
+      await refreshAdminData();
+      setTAToRemove(null);
+      showNotice("TA deactivated and unassigned.");
     } catch (err) {
       showNotice(err.message);
-      return;
     }
-
-    setDirectory((current) => ({
-      ...current,
-      tas: current.tas.filter(
-        (ta) => normalizeToken(ta.id) !== normalizeToken(taToRemove.id)
-      ),
-    }));
-
-    addAuditEntry(
-      "TA unassigned and removed",
-      taToRemove.name,
-      `${taToRemove.id} · Previous assignment: ${previousCourse}.`
-    );
-
-    setTAToRemove(null);
-    showNotice("TA removed.");
   }
 
   async function handleAddAdmin(values) {
-    const email = normalizeToken(values.email);
-    const id = cleanString(values.id);
-
-    const emailExists = directory.admins.some(
-      (admin) => normalizeToken(admin.email) === email
-    );
-    const idExists = directory.admins.some(
-      (admin) => normalizeToken(admin.id) === normalizeToken(id)
-    );
-
-    if (emailExists) {
-      return {
-        ok: false,
-        error: "An admin record with this email already exists.",
-      };
-    }
-
-    if (idExists) {
-      return {
-        ok: false,
-        error: "An admin record with this ID already exists.",
-      };
-    }
-
-    let createdAdmin = null;
     try {
-      const res = await apiRequest("/admin/admins", {
+      await apiRequest("/admin/admins", {
         method: "POST",
         body: JSON.stringify({
-          login_id: id,
+          login_id: values.id,
           name: values.name,
-          email,
+          email: values.email,
           password: values.password,
         }),
       });
-      createdAdmin = res.admin;
+      await refreshAdminData();
+      setAdminModalOpen(false);
+      showNotice("Admin account added.");
+      return { ok: true };
     } catch (err) {
       return { ok: false, error: err.message };
     }
-
-    const record = {
-      id: createdAdmin?.login_id || id,
-      adminId: createdAdmin?.admin_id,
-      name: createdAdmin?.name || values.name,
-      email: createdAdmin?.email || email,
-      status: "Active",
-    };
-
-    setDirectory((current) => ({
-      ...current,
-      admins: [...current.admins, record],
-    }));
-
-    addAuditEntry(
-      "Admin added",
-      values.name,
-      `${id} · ${email}`
-    );
-
-    setAdminModalOpen(false);
-    showNotice("Admin account added.");
-
-    return { ok: true };
   }
 
   async function handleToggleAdmin(admin) {
-    if (isActive(admin)) {
-      if (normalizeToken(admin.id) === normalizeToken(user?.id)) {
-        showNotice("You cannot deactivate the admin account currently in use.");
-        return;
-      }
-
-      if (activeAdmins.length <= 1) {
-        showNotice("The last active admin cannot be deactivated.");
-        return;
-      }
-
-      if (admin.adminId) {
-        try {
-          await apiRequest(`/admin/admins/${admin.adminId}`, {
-            method: "DELETE",
-          });
-        } catch (err) {
-          showNotice(err.message);
-          return;
-        }
-      }
+    if (normalizeToken(admin.id) === normalizeToken(user?.id)) {
+      showNotice("You cannot remove the admin account currently in use.");
+      return;
     }
 
-    const nextStatus = isActive(admin) ? "Inactive" : "Active";
+    if (activeAdmins.length <= 1) {
+      showNotice("The last active admin cannot be removed.");
+      return;
+    }
 
-    setDirectory((current) => ({
-      ...current,
-      admins: current.admins.map((row) =>
-        normalizeToken(row.id) === normalizeToken(admin.id)
-          ? { ...row, status: nextStatus }
-          : row
-      ),
-    }));
+    if (!admin.adminId) return;
 
-    addAuditEntry(
-      nextStatus === "Inactive"
-        ? "Admin deactivated"
-        : "Admin reactivated",
-      admin.name,
-      `${admin.id} · ${admin.email}`
-    );
-
-    showNotice(
-      nextStatus === "Inactive"
-        ? "Admin account deactivated."
-        : "Admin account reactivated."
-    );
+    try {
+      await apiRequest(`/admin/admins/${admin.adminId}`, {
+        method: "DELETE",
+      });
+      await refreshAdminData();
+      showNotice("Admin account removed.");
+    } catch (err) {
+      showNotice(err.message);
+    }
   }
 
   const pageHeadingClass = headingClasses(isDark);
@@ -2309,7 +1633,6 @@ export default function AdminDashboard({ user, theme = "light" }) {
           )}
         </div>
 
-
         {notice && (
           <div
             role="status"
@@ -2329,32 +1652,32 @@ export default function AdminDashboard({ user, theme = "light" }) {
               <MetricCard
                 icon={GraduationCap}
                 label="Students"
-                value={students.length}
-                note="Sample student profiles"
+                value={dashboardSummary?.total_students ?? students.length}
+                note="Total enrolled students"
                 tone="indigo"
                 isDark={isDark}
               />
               <MetricCard
                 icon={AlertCircle}
-                label="Students with a high-risk course"
+                label="High-risk students"
                 value={highRiskStudentCount}
-                note="Demo labels; criteria not confirmed"
+                note="Calculated academic risk"
                 tone="rose"
                 isDark={isDark}
               />
               <MetricCard
                 icon={UsersRound}
                 label="Active TAs"
-                value={activeTAs.length}
-                note="Browser-local directory"
+                value={dashboardSummary?.active_tas ?? activeTAs.length}
+                note="Assigned teaching assistants"
                 tone="violet"
                 isDark={isDark}
               />
               <MetricCard
                 icon={BookOpen}
                 label="Courses"
-                value={courses.length}
-                note="Courses in current sample data"
+                value={dashboardSummary?.total_courses ?? courses.length}
+                note="Active programme courses"
                 tone="teal"
                 isDark={isDark}
               />
@@ -2369,11 +1692,10 @@ export default function AdminDashboard({ user, theme = "light" }) {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className={`text-base font-extrabold ${pageHeadingClass}`}>
-                      Course risk snapshot
+                      Risk snapshot
                     </h2>
                     <p className={`mt-1 text-sm ${pageMutedClass}`}>
-                      Counts are based on available sample student-course
-                      records.
+                      Student distribution across risk levels.
                     </p>
                   </div>
                   <ShieldCheck className="h-5 w-5 text-indigo-500" />
@@ -2423,11 +1745,6 @@ export default function AdminDashboard({ user, theme = "light" }) {
                     );
                   })}
                 </div>
-
-                <p className={`mt-5 text-xs leading-5 ${pageMutedClass}`}>
-                  These are sample course-record counts, not official risk
-                  classifications. Select a row to filter the student list.
-                </p>
               </article>
             </section>
 
@@ -2447,7 +1764,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
                 {[
                   {
                     label: "Review students",
-                    note: "Profiles, courses and risk labels",
+                    note: "Profiles, courses and risk status",
                     icon: GraduationCap,
                     to: "/dashboard/admin/students",
                   },
@@ -2459,13 +1776,13 @@ export default function AdminDashboard({ user, theme = "light" }) {
                   },
                   {
                     label: "Manage TAs",
-                    note: "Add, assign or deactivate demo accounts",
+                    note: "Add, assign or deactivate TA accounts",
                     icon: UsersRound,
                     to: "/dashboard/admin/assistants",
                   },
                   {
                     label: "Open audit log",
-                    note: "Admin changes and TA activity",
+                    note: "Recorded admin actions",
                     icon: ClipboardList,
                     to: "/dashboard/admin/audit-log",
                   },
@@ -2517,7 +1834,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
                     Student directory
                   </h2>
                   <p className={`mt-1 text-sm ${pageMutedClass}`}>
-                    {filteredStudents.length} matching sample student
+                    {filteredStudents.length} matching student
                     {filteredStudents.length === 1 ? "" : "s"}
                   </p>
                 </div>
@@ -2547,7 +1864,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
                     className={`h-11 rounded-xl border px-3 text-sm outline-none ${inputClasses(
                       isDark
                     )}`}
-                    aria-label="Filter students by course risk"
+                    aria-label="Filter students by risk"
                   >
                     <option value="All">All risk labels</option>
                     <option value="High">High</option>
@@ -2633,9 +1950,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
                         <span className="sr-only">Select</span>
                       </th>
                       <th className="px-5 py-3 font-bold">Student</th>
-                      <th className="px-5 py-3 font-bold">
-                        Courses and course risk
-                      </th>
+                      <th className="px-5 py-3 font-bold">Risk status</th>
                       <th className="px-5 py-3 font-bold">Contact</th>
                       <th className="px-5 py-3 font-bold">Details</th>
                     </tr>
@@ -2671,32 +1986,10 @@ export default function AdminDashboard({ user, theme = "light" }) {
                         </td>
 
                         <td className="px-5 py-4">
-                          <div className="flex max-w-[520px] flex-wrap gap-2">
-                            {student.courses.length > 0 ? (
-                              student.courses.map((course) => (
-                                <span
-                                  key={`${student.id}-${course.code}`}
-                                  className={`inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold ${
-                                    isDark
-                                      ? "border-slate-700 bg-slate-950/70 text-slate-200"
-                                      : "border-slate-200 bg-white text-slate-700"
-                                  }`}
-                                  title={course.name}
-                                >
-                                  {course.code}
-                                  <RiskBadge
-                                    risk={course.riskLevel}
-                                    isDark={isDark}
-                                  />
-                                </span>
-                              ))
-                            ) : (
-                              <RiskBadge
-                                risk={student.overallRisk}
-                                isDark={isDark}
-                              />
-                            )}
-                          </div>
+                          <RiskBadge
+                            risk={student.overallRisk}
+                            isDark={isDark}
+                          />
                         </td>
 
                         <td className="px-5 py-4">
@@ -2756,7 +2049,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
                 Course directory
               </h2>
               <p className={`mt-1 text-sm ${pageMutedClass}`}>
-                Risk labels and counts use the available sample course records.
+                Enrolment counts, risk labels, and assigned TAs.
               </p>
             </div>
 
@@ -2780,31 +2073,17 @@ export default function AdminDashboard({ user, theme = "light" }) {
 
                 <tbody>
                   {courses.map((course) => {
-                    const courseStudents = students.filter((student) =>
-                      student.courses.some(
-                        (record) => record.code === course.code
-                      )
-                    );
-
-                    const courseTAs = directory.tas.filter(
-                      (ta) => ta.courseCode === course.code
+                    const courseTAs = tas.filter(
+                      (ta) =>
+                        ta.courseCode === course.code ||
+                        (ta.assignedCourseCodes || []).includes(course.code)
                     );
 
                     const courseRiskCounts = {
-                      High: 0,
-                      Moderate: 0,
-                      Low: 0,
+                      High: course.riskSummary?.High ?? 0,
+                      Moderate: course.riskSummary?.Medium ?? 0,
+                      Low: course.riskSummary?.Low ?? 0,
                     };
-
-                    courseStudents.forEach((student) => {
-                      const record = student.courses.find(
-                        (item) => item.code === course.code
-                      );
-                      if (!record) return;
-
-                      const risk = normalizeRisk(record.riskLevel);
-                      courseRiskCounts[risk] += 1;
-                    });
 
                     return (
                       <tr
@@ -2830,7 +2109,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
                         <td
                           className={`px-5 py-4 text-sm font-bold ${pageHeadingClass}`}
                         >
-                          {courseStudents.length}
+                          {course.studentCount ?? 0}
                         </td>
 
                         <td className="px-5 py-4">
@@ -2914,20 +2193,9 @@ export default function AdminDashboard({ user, theme = "light" }) {
                   </h2>
                   <p className={`mt-1 text-sm ${pageMutedClass}`}>
                     {activeTAs.length} active TA
-                    {activeTAs.length === 1 ? "" : "s"} · inactive records are
-                    retained
+                    {activeTAs.length === 1 ? "" : "s"}
                   </p>
                 </div>
-
-                <span
-                  className={`rounded-full border px-3 py-1.5 text-xs font-bold ${
-                    isDark
-                      ? "border-indigo-400/25 bg-indigo-400/10 text-indigo-200"
-                      : "border-indigo-200 bg-indigo-50 text-indigo-800"
-                  }`}
-                >
-                  One current course per TA in this demo
-                </span>
               </div>
             </div>
 
@@ -2948,7 +2216,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
                 </thead>
 
                 <tbody>
-                  {directory.tas.map((ta) => (
+                  {tas.map((ta) => (
                     <tr
                       key={ta.id}
                       className={`border-b transition ${tableRowClass} ${
@@ -2975,9 +2243,6 @@ export default function AdminDashboard({ user, theme = "light" }) {
                           className={`text-xs font-bold ${pageHeadingClass}`}
                         >
                           {ta.courseCode || "Unassigned"}
-                        </p>
-                        <p className={`mt-1 text-xs ${pageMutedClass}`}>
-                          {ta.courseName || "No current course"}
                         </p>
                       </td>
                       <td className="px-5 py-4">
@@ -3033,28 +2298,17 @@ export default function AdminDashboard({ user, theme = "light" }) {
                     </tr>
                   ))}
 
-                  {directory.tas.length === 0 && (
+                  {tas.length === 0 && (
                     <tr>
                       <td colSpan={5} className="px-5 py-10 text-center">
                         <p className={`text-sm ${pageMutedClass}`}>
-                          No TA directory records yet.
+                          No TA records found.
                         </p>
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
-            </div>
-
-            <div
-              className={`border-t p-4 text-xs leading-5 ${
-                isDark
-                  ? "border-slate-800 text-slate-400"
-                  : "border-slate-100 text-slate-500"
-              }`}
-            >
-              Removing a TA deactivates the account and unassigns the course.
-              The TA record and previous activity are retained.
             </div>
           </section>
         )}
@@ -3076,15 +2330,6 @@ export default function AdminDashboard({ user, theme = "light" }) {
                     {activeAdmins.length === 1 ? "" : "s"}
                   </p>
                 </div>
-                <span
-                  className={`rounded-full border px-3 py-1.5 text-xs font-bold ${
-                    isDark
-                      ? "border-indigo-400/25 bg-indigo-400/10 text-indigo-200"
-                      : "border-indigo-200 bg-indigo-50 text-indigo-800"
-                  }`}
-                >
-                  Each admin should use their own account
-                </span>
               </div>
             </div>
 
@@ -3104,7 +2349,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
                 </thead>
 
                 <tbody>
-                  {directory.admins.map((admin) => (
+                  {admins.map((admin) => (
                     <tr
                       key={admin.id}
                       className={`border-b transition ${tableRowClass} ${
@@ -3151,33 +2396,18 @@ export default function AdminDashboard({ user, theme = "light" }) {
                           }
                           onClick={() => handleToggleAdmin(admin)}
                           className={`rounded-xl border px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50 ${
-                            isActive(admin)
-                              ? isDark
-                                ? "border-rose-400/30 text-rose-200 hover:bg-rose-400/10"
-                                : "border-rose-200 text-rose-700 hover:bg-rose-50"
-                              : isDark
-                                ? "border-indigo-400/30 text-indigo-200 hover:bg-indigo-400/10"
-                                : "border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                            isDark
+                              ? "border-rose-400/30 text-rose-200 hover:bg-rose-400/10"
+                              : "border-rose-200 text-rose-700 hover:bg-rose-50"
                           }`}
                         >
-                          {isActive(admin) ? "Deactivate" : "Reactivate"}
+                          Remove
                         </button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
-
-            <div
-              className={`border-t p-4 text-xs leading-5 ${
-                isDark
-                  ? "border-slate-800 text-slate-400"
-                  : "border-slate-100 text-slate-500"
-              }`}
-            >
-              The signed-in admin and the last active admin cannot be
-              deactivated. Passwords are not shown in this directory.
             </div>
           </section>
         )}
@@ -3226,7 +2456,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
                         isDark ? "border-slate-800" : "border-slate-100"
                       }`}
                     >
-                      <th className="px-5 py-3 font-bold">Source</th>
+                      <th className="px-5 py-3 font-bold">Entity</th>
                       <th className="px-5 py-3 font-bold">Action</th>
                       <th className="px-5 py-3 font-bold">Actor</th>
                       <th className="px-5 py-3 font-bold">Target</th>
@@ -3245,13 +2475,9 @@ export default function AdminDashboard({ user, theme = "light" }) {
                         <td className="px-5 py-4">
                           <span
                             className={`rounded-full border px-2.5 py-1 text-[10px] font-bold ${
-                              entry.source === "Admin change"
-                                ? isDark
-                                  ? "border-indigo-400/30 bg-indigo-400/10 text-indigo-200"
-                                  : "border-indigo-200 bg-indigo-50 text-indigo-800"
-                                : isDark
-                                  ? "border-violet-400/30 bg-violet-400/10 text-violet-200"
-                                  : "border-violet-200 bg-violet-50 text-violet-800"
+                              isDark
+                                ? "border-indigo-400/30 bg-indigo-400/10 text-indigo-200"
+                                : "border-indigo-200 bg-indigo-50 text-indigo-800"
                             }`}
                           >
                             {entry.source}
@@ -3301,23 +2527,9 @@ export default function AdminDashboard({ user, theme = "light" }) {
                   <p className={`text-sm font-bold ${pageHeadingClass}`}>
                     No audit records yet
                   </p>
-                  <p className={`mt-2 text-sm leading-6 ${pageMutedClass}`}>
-                    Admin changes made from this dashboard and available TA
-                    activity will appear here.
-                  </p>
                 </div>
               </div>
             )}
-
-            <div
-              className={`border-t p-4 text-xs leading-5 ${
-                isDark
-                  ? "border-slate-800 text-slate-400"
-                  : "border-slate-100 text-slate-500"
-              }`}
-            >
-              This audit log is stored locally in this browser.
-            </div>
           </section>
         )}
 
@@ -3326,7 +2538,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
         >
           <span>Signed in as {user?.name || "Administrator"}</span>
           <span>
-            {students.length} sample students · {courses.length} sample courses
+            {students.length} students · {courses.length} courses
           </span>
         </div>
       </div>
@@ -3362,7 +2574,7 @@ export default function AdminDashboard({ user, theme = "light" }) {
           title="Remove this TA assignment?"
           message={`${taToRemove.name} will be marked inactive and unassigned from ${
             taToRemove.courseCode || "the current course"
-          }. The TA record and previous support history will be retained.`}
+          }.`}
           confirmLabel="Remove TA"
           onCancel={() => setTAToRemove(null)}
           onConfirm={handleRemoveTA}
@@ -3373,7 +2585,6 @@ export default function AdminDashboard({ user, theme = "light" }) {
         <StudentDetailsModal
           theme={theme}
           student={selectedStudent}
-          activities={taActivities}
           onClose={() => setSelectedStudent(null)}
         />
       )}
@@ -3382,8 +2593,10 @@ export default function AdminDashboard({ user, theme = "light" }) {
         <CourseTAsModal
           theme={theme}
           course={selectedCourseForTAs}
-          tas={directory.tas.filter(
-            (ta) => ta.courseCode === selectedCourseForTAs.code
+          tas={tas.filter(
+            (ta) =>
+              ta.courseCode === selectedCourseForTAs.code ||
+              (ta.assignedCourseCodes || []).includes(selectedCourseForTAs.code)
           )}
           onClose={() => setSelectedCourseForTAs(null)}
           onAssign={() => {
