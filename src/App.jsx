@@ -459,17 +459,6 @@ function DashboardShell({ user, onLogout, onChangePassword, children }) {
         </div>
 
         <div className="mt-8 space-y-4 border-t border-white/10 pt-4">
-          <div className="rounded-2xl border border-white/10 bg-white/[0.05] p-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-white">
-              <HelpCircle className="h-4 w-4 text-indigo-300" />
-              {user.role === "admin" ? "Admin workspace" : "Need a hand?"}
-            </div>
-            <p className="mt-2 text-xs leading-5 text-slate-300">
-              {user.role === "admin"
-                ? "Management changes in this prototype are saved in this browser only."
-                : "Contact your programme team if you need help with account access."}
-            </p>
-          </div>
 
           {showSidebarAccountActions && (
             <>
@@ -563,9 +552,7 @@ function DashboardShell({ user, onLogout, onChangePassword, children }) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <span className="hidden rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-900 sm:inline-flex">
-              Demo preview
-            </span>
+            
 
             <button
               type="button"
