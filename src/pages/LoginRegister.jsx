@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
-  ChevronDown,
   Eye,
   EyeOff,
   GraduationCap,
@@ -16,14 +15,6 @@ import {
   UsersRound,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { INSTITUTE_EMAIL_DOMAIN } from "../data/mockData";
-
-// Demo fill accounts — frontend-only, not used for real auth
-const DEMO_ACCOUNTS = [
-  { role: "student", id: "ROLL-DEMO-01", password: "Student@123" },
-  { role: "ta",      id: "TA-DEMO-01",  password: "TA@123" },
-  { role: "admin",   id: "ADMIN-DEMO-01", password: "Admin@123" },
-];
 
 const ROLE_OPTIONS = [
   { value: "student", label: "Student", icon: GraduationCap },
@@ -33,16 +24,16 @@ const ROLE_OPTIONS = [
 
 const ROLE_FIELDS = {
   student: {
-    label: "Student ID, roll number, or institute email",
-    placeholder: "Enter",
+    label: "Student ID / Roll number",
+    placeholder: "e.g. 22F9000001",
   },
   ta: {
     label: "TA ID provided by your administrator",
-    placeholder: "Enter",
+    placeholder: "e.g. 23F9000052",
   },
   admin: {
     label: "Admin ID",
-    placeholder: "Enter",
+    placeholder: "e.g. ADM-001",
   },
 };
 
@@ -146,7 +137,7 @@ export default function LoginRegister({ onLogin, onRegister }) {
       return;
     }
 
-    if (!await onLogin(role, identifier, password)) {
+    if (!(await onLogin(role, identifier, password))) {
       setError("ID or password is incorrect.");
       return;
     }
@@ -164,6 +155,11 @@ export default function LoginRegister({ onLogin, onRegister }) {
     event.preventDefault();
     setError("");
 
+    if (registration.password !== registration.confirmPassword) {
+      setError("Password and confirmation do not match.");
+      return;
+    }
+
     const result = await onRegister(registration);
 
     if (!result.ok) {
@@ -178,16 +174,6 @@ export default function LoginRegister({ onLogin, onRegister }) {
     setRegistration({ ...EMPTY_REGISTRATION });
     setError("");
     setNotice("Registration complete. Sign in with your roll number.");
-  }
-
-  function fillDemoAccount(account) {
-    setMode("login");
-    setRole(account.role);
-    setIdentifier(account.id);
-    setPassword(account.password);
-    setShowPassword(false);
-    setError("");
-    setNotice("");
   }
 
   function updateRegistration(field, value) {
@@ -219,7 +205,7 @@ export default function LoginRegister({ onLogin, onRegister }) {
               <div>
                 <p className="text-sm font-bold tracking-[0.18em]">IITM BS</p>
                 <p className="mt-1 text-[9px] font-semibold tracking-[0.2em] text-slate-400">
-                  Team 104 -Random 7
+                  Team 104 - Random 7
                 </p>
               </div>
             </div>
@@ -290,9 +276,9 @@ export default function LoginRegister({ onLogin, onRegister }) {
                 <Sparkles className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-sm font-bold tracking-[0.15em]">IITM  BS</p>
+                <p className="text-sm font-bold tracking-[0.15em]">IITM BS</p>
                 <p className="text-[9px] font-semibold tracking-[0.16em] text-slate-500">
-                  Team 104 -Random 7
+                  Team 104 - Random 7
                 </p>
               </div>
             </div>
@@ -411,40 +397,6 @@ export default function LoginRegister({ onLogin, onRegister }) {
                   </button>
                 </form>
 
-                <details className="group mt-5 rounded-2xl border border-slate-200 bg-slate-50">
-                  <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-semibold text-slate-700">
-                    Try a demo account
-                    <ChevronDown className="h-4 w-4 text-slate-400 transition group-open:rotate-180" />
-                  </summary>
-
-                  <div className="space-y-2 border-t border-slate-200 p-3">
-                    {DEMO_ACCOUNTS.slice(0, 3).map((account) => (
-                      <button
-                        key={account.id}
-                        type="button"
-                        onClick={() => fillDemoAccount(account)}
-                        className="flex w-full items-center justify-between rounded-xl bg-white px-3 py-3 text-left transition hover:bg-indigo-50"
-                      >
-                        <span>
-                          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            {account.role}
-                          </span>
-                          <span className="mt-1 block text-sm font-semibold text-slate-700">
-                            {account.id}
-                          </span>
-                        </span>
-                        <span className="rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700">
-                          Fill
-                        </span>
-                      </button>
-                    ))}
-
-                    <p className="px-1 pt-1 text-xs leading-5 text-slate-500">
-                      These are fake credentials for the frontend demo only.
-                    </p>
-                  </div>
-                </details>
-
                 <p className="mt-6 text-center text-sm text-slate-500">
                   New student?{" "}
                   <button
@@ -502,7 +454,7 @@ export default function LoginRegister({ onLogin, onRegister }) {
                       onChange={(event) =>
                         updateRegistration("rollNo", event.target.value)
                       }
-                      placeholder="Enter"
+                      placeholder="e.g. 24F1000001"
                       wide
                     />
 
@@ -515,9 +467,9 @@ export default function LoginRegister({ onLogin, onRegister }) {
                       onChange={(event) =>
                         updateRegistration("email", event.target.value)
                       }
-                      placeholder={`rollnumber@${INSTITUTE_EMAIL_DOMAIN}`}
+                      placeholder="rollnumber@ds.study.iitm.ac.in"
                       autoComplete="email"
-                      hint="For this demo, the part before @ must match your roll number."
+                      hint="Enter your institute or personal email address."
                       wide
                     />
 
@@ -594,7 +546,7 @@ export default function LoginRegister({ onLogin, onRegister }) {
 
             <div className="mt-7 flex items-center justify-center gap-2 text-xs text-slate-400">
               <BookOpen className="h-4 w-4" />
-              Student Success Platform 
+              Student Success Platform
             </div>
           </div>
         </section>
