@@ -675,7 +675,7 @@ def submit_quiz(attempt_id):
 
     return jsonify({
         "message": "Quiz submitted successfully",
-        "attempt": attempt_to_dict(attempt)
+        "attempt": attempt_to_dict(attempt),
         "quiz_otp": student.quiz_otp
     }), 200
 
