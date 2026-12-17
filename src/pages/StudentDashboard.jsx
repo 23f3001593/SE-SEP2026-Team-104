@@ -136,12 +136,12 @@ const LOCAL_QUIZ_QUESTIONS = [
       {
         "option_id": 1011,
         "option_text": "Yes, the guidelines allow students to repeat courses to improve their grades.",
-        "is_correct": true
+        "is_correct": false
       },
       {
         "option_id": 1012,
         "option_text": "No, the milestone guidelines require students to complete the Foundation Level within 9 terms; thus, repeating in the 10th term isn't allowed.",
-        "is_correct": false
+        "is_correct": true
       }
     ]
   },
@@ -1983,7 +1983,7 @@ function QuizPage({
                 </div>
               ) : (
                 <p className="text-xs font-semibold text-amber-800">
-                  You will get code only if you score 8 or above. Please reattempt the quiz.
+                  OTP is generated only when your score is 8 or above.
                 </p>
               )}
             </div>
