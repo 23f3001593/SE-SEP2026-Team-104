@@ -44,6 +44,241 @@ const ALERT_STYLES = {
   },
 };
 
+const LOCAL_QUIZ_ID = "local-milestones-quiz";
+
+const LOCAL_QUIZ_META = {
+  quiz_id: LOCAL_QUIZ_ID,
+  title: "Programme Milestones & Prerequisites Quiz",
+  description: "Quiz on Foundation and Diploma milestones, prerequisites, and corequisites.",
+  question_count: 10,
+  total_marks: 10,
+  duration_minutes: 20,
+  is_local: true,
+};
+
+const LOCAL_QUIZ_QUESTIONS = [
+  {
+    "question_id": 101,
+    "question_text": "Raju joined the Programme in the Jan 2022 term. If he took no courses in the first two terms, what is Raju's first milestone term? (1st Milestone = 4 courses in 4 terms)",
+    "marks": 1,
+    "options": [
+      {
+        "option_id": 1001,
+        "option_text": "Jan 2023",
+        "is_correct": true
+      },
+      {
+        "option_id": 1002,
+        "option_text": "Jan 2024",
+        "is_correct": false
+      },
+      {
+        "option_id": 1003,
+        "option_text": "May 2023",
+        "is_correct": false
+      },
+      {
+        "option_id": 1004,
+        "option_text": "Sept 2022",
+        "is_correct": false
+      }
+    ]
+  },
+  {
+    "question_id": 102,
+    "question_text": "If Raju has completed the following courses in the first 7 terms of the Programme:\nMath 1, Math 2, Statistics 1, Statistics 2, English 1 and English 2.\nCan he take an RKA (term break) for his next term?",
+    "marks": 1,
+    "options": [
+      {
+        "option_id": 1005,
+        "option_text": "Yes, he can. He can complete Computational Thinking and Python in his 9th term and meet the 8 courses in 9 terms condition.",
+        "is_correct": false
+      },
+      {
+        "option_id": 1006,
+        "option_text": "No, he can't. Python has a prerequisite of Computational Thinking. This means he has to complete the Computational Thinking course before registering for Python.",
+        "is_correct": true
+      }
+    ]
+  },
+  {
+    "question_id": 103,
+    "question_text": "Which of the following is NOT a milestone in the Foundation Level?",
+    "marks": 1,
+    "options": [
+      {
+        "option_id": 1007,
+        "option_text": "4 courses in 4 terms.",
+        "is_correct": false
+      },
+      {
+        "option_id": 1008,
+        "option_text": "6 courses in 6 terms.",
+        "is_correct": false
+      },
+      {
+        "option_id": 1009,
+        "option_text": "8 courses in 8 terms.",
+        "is_correct": true
+      },
+      {
+        "option_id": 1010,
+        "option_text": "8 courses in 9 terms.",
+        "is_correct": false
+      }
+    ]
+  },
+  {
+    "question_id": 104,
+    "question_text": "If Raju has completed all courses of his Foundation Level by term 9 since his registration, can he sign up for repeating a course to improve his grade?\nNote: Repeating a course at the Foundation Level to improve its grade should be done before starting the next level of the Programme. The CGPA is frozen once the student moves from one level to the next.",
+    "marks": 1,
+    "options": [
+      {
+        "option_id": 1011,
+        "option_text": "Yes, the guidelines allow students to repeat courses to improve their grades.",
+        "is_correct": true
+      },
+      {
+        "option_id": 1012,
+        "option_text": "No, the milestone guidelines require students to complete the Foundation Level within 9 terms; thus, repeating in the 10th term isn't allowed.",
+        "is_correct": false
+      }
+    ]
+  },
+  {
+    "question_id": 105,
+    "question_text": "Rahul, a standalone student, has completed his 8 Foundation courses in just 2 terms. For his next milestone at the Diploma Level (3 courses and 1 project in 3 terms), the 3 terms are counted from which term?",
+    "marks": 1,
+    "options": [
+      {
+        "option_id": 1013,
+        "option_text": "From the term when Rahul registered for the Programme.",
+        "is_correct": false
+      },
+      {
+        "option_id": 1014,
+        "option_text": "From the term when Rahul started the Diploma Level.",
+        "is_correct": true
+      },
+      {
+        "option_id": 1015,
+        "option_text": "The Foundation Level has to be completed within a maximum of 9 terms. The Diploma requirements start after that (i.e., 12 terms after the beginning of the Programme).",
+        "is_correct": false
+      }
+    ]
+  },
+  {
+    "question_id": 106,
+    "question_text": "If Rahul starts his Diploma Level in the May 2023 term, what are his milestone terms for the Diploma Level?",
+    "marks": 1,
+    "options": [
+      {
+        "option_id": 1016,
+        "option_text": "Jan 2024 (3 courses and 1 project), Jan 2025 (6 courses and 2 projects), Jan 2026 (9 courses and 3 projects), Jan 2027 (12 courses and 4 projects).",
+        "is_correct": true
+      },
+      {
+        "option_id": 1017,
+        "option_text": "Depends on when he registered for the Programme.",
+        "is_correct": false
+      }
+    ]
+  },
+  {
+    "question_id": 107,
+    "question_text": "Raju has completed 5 terms of the Diploma Level and has completed the following courses/projects:\nPDSA, Java, SC, MAD1, MAD2, MAD1 Project and MAD2 Project.\nHe has planned to take DBMS for his 6th term. What happens if he fails the OPPE?",
+    "marks": 1,
+    "options": [
+      {
+        "option_id": 1018,
+        "option_text": "He has to repeat the OPPE in the next term.",
+        "is_correct": false
+      },
+      {
+        "option_id": 1019,
+        "option_text": "He misses his milestone requirement and is removed from the Programme.",
+        "is_correct": true
+      },
+      {
+        "option_id": 1020,
+        "option_text": "He can continue the course, as milestones are just guidelines and are not actually implemented.",
+        "is_correct": false
+      }
+    ]
+  },
+  {
+    "question_id": 108,
+    "question_text": "Raju has completed 5 terms of the Diploma Level and has completed the following courses/projects:\nPDSA, Java, SC, MAD1, MAD1 Project, DBMS and MLF.\nWhich of the following options is FALSE?",
+    "marks": 1,
+    "options": [
+      {
+        "option_id": 1021,
+        "option_text": "Raju has not done 2 projects and needs to complete a project strictly within one term to complete his milestone requirement.",
+        "is_correct": false
+      },
+      {
+        "option_id": 1022,
+        "option_text": "Raju has not paid attention to the prerequisites and corequisites, and he can't take only a project for the next term. He has to take a course (MAD2) as well as the project in the same term. This may potentially increase his workload.",
+        "is_correct": false
+      },
+      {
+        "option_id": 1023,
+        "option_text": "Raju can take BDm and BDm Project in the same term and complete the needed milestone requirement.",
+        "is_correct": true
+      }
+    ]
+  },
+  {
+    "question_id": 109,
+    "question_text": "Select the wrong project–prerequisite pairs from the following:",
+    "marks": 1,
+    "options": [
+      {
+        "option_id": 1024,
+        "option_text": "BDm Project – BDm",
+        "is_correct": false
+      },
+      {
+        "option_id": 1025,
+        "option_text": "MLP Project – MLF and MLT",
+        "is_correct": false
+      },
+      {
+        "option_id": 1026,
+        "option_text": "Intro to DL and Gen AI Project – MLT",
+        "is_correct": false
+      },
+      {
+        "option_id": 1027,
+        "option_text": "MAD1 Project – No prerequisites",
+        "is_correct": false
+      },
+      {
+        "option_id": 1028,
+        "option_text": "MAD2 Project – MAD1 Project",
+        "is_correct": false
+      },
+      {
+        "option_id": 1029,
+        "option_text": "MAD2 Project – No prerequisites",
+        "is_correct": true
+      }
+    ]
+  },
+  {
+    "question_id": 110,
+    "question_text": "The milestone requirements are as follows:\nFoundation\n4 courses in 4 terms from registering for the Programme.\n6 courses in 6 terms from registering for the Programme.\nFoundation (8 courses) complete in 9 terms from registering for the Programme.\nDiploma\n3 courses and 1 project in 3 terms from the start of the Diploma Level.\n6 courses and 2 projects in 6 terms from the start of the Diploma Level.\n9 courses and 3 projects in 9 terms from the start of the Diploma Level.\nAll 12 courses and 4 projects in 12 terms from the start of the Diploma Level.",
+    "marks": 1,
+    "options": [
+      {
+        "option_id": 1030,
+        "option_text": "I have read and understood the milestone requirements for the Programme. I have also gone through the prerequisites and corequisites for the courses and projects in the Foundation and Diploma Levels.",
+        "is_correct": true
+      }
+    ]
+  }
+];
+
 const STUDENT_DARK_MODE_CSS = `
 .student-dashboard-theme[data-theme="dark"] {
   color: #e2e8f0;
@@ -893,7 +1128,6 @@ function OverviewPage({
   user,
   navigate,
   onViewCourse,
-  quizHistory,
   isDark,
   dashboardData,
   profileData,
@@ -1085,9 +1319,7 @@ function OverviewPage({
             Programme knowledge check
           </h2>
           <p className="mt-2 text-sm leading-6 text-white/90">
-            {quizHistory.length
-              ? `${quizHistory.length} attempt${quizHistory.length === 1 ? "" : "s"} recorded. Latest score: ${quizHistory[0].score ?? "—"}/${quizHistory[0].total_marks ?? "—"}.`
-              : "You have not submitted a quiz yet."}
+            Complete the quiz and score 8 or above to receive your submission OTP.
           </p>
 
           <button
@@ -1095,13 +1327,11 @@ function OverviewPage({
             onClick={() => navigate("/dashboard/student/quiz")}
             className="mt-5 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-extrabold text-indigo-800 transition hover:bg-indigo-50"
           >
-            {quizHistory.length ? "View quiz & history" : "Take quiz"}
+            Take quiz
             <ArrowRight className="h-4 w-4" />
           </button>
         </section>
       </section>
-
-      <QuizHistoryPanel history={quizHistory} compact />
     </div>
   );
 }
@@ -1500,70 +1730,6 @@ function formatDate(value) {
   });
 }
 
-function QuizHistoryPanel({ history, compact = false, onReviewAttempt }) {
-  const shownHistory = compact ? history.slice(0, 3) : history;
-
-  return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-extrabold text-slate-900">
-            Quiz attempt history
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Previous scores and submitted attempts.
-          </p>
-        </div>
-        <Badge tone="indigo">
-          {history.length} attempt{history.length === 1 ? "" : "s"}
-        </Badge>
-      </div>
-
-      {history.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600">
-          No quiz attempts yet. Your score history will appear here after you
-          submit a quiz.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {shownHistory.map((attempt, index) => (
-            <div
-              key={attempt.attempt_id ?? `${attempt.submitted_at}-${index}`}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50 p-4"
-            >
-              <div>
-                <p className="text-sm font-bold text-slate-800">
-                  {attempt.quiz_title || `Attempt #${attempt.attempt_id}`} (
-                  {attempt.status})
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  {formatDate(attempt.submitted_at || attempt.started_at)}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="rounded-xl bg-indigo-100 px-3 py-2 text-sm font-extrabold text-indigo-800">
-                  {attempt.score ?? "—"} / {attempt.total_marks ?? "—"}
-                </span>
-
-                {attempt.status === "Submitted" && onReviewAttempt && (
-                  <button
-                    type="button"
-                    onClick={() => onReviewAttempt(attempt.attempt_id)}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                  >
-                    Review
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
 function QuizPage({
   quizzes,
   activeAttempt,
@@ -1571,15 +1737,72 @@ function QuizPage({
   started,
   answers,
   setAnswers,
-  history,
   currentResult,
+  quizOtp,
   quizError,
   setQuizError,
   onStartQuiz,
   onSubmit,
   onBackToList,
-  onReviewAttempt,
 }) {
+  const [copiedOtp, setCopiedOtp] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(null);
+
+  useEffect(() => {
+    setCopiedOtp(false);
+  }, [quizOtp, started]);
+
+  useEffect(() => {
+    if (!started || currentResult || !activeAttempt?.duration_minutes) {
+      setSecondsLeft(null);
+      return;
+    }
+    setSecondsLeft(Number(activeAttempt.duration_minutes) * 60);
+  }, [started, currentResult, activeAttempt?.attempt_id, activeAttempt?.duration_minutes]);
+
+  useEffect(() => {
+    if (secondsLeft === null || secondsLeft <= 0 || currentResult) return;
+    const timer = setInterval(() => {
+      setSecondsLeft((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [secondsLeft, currentResult]);
+
+  async function handleCopyOtp() {
+    if (!quizOtp) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(quizOtp);
+      } else {
+        const el = document.createElement("textarea");
+        el.value = quizOtp;
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand("copy");
+        document.body.removeChild(el);
+      }
+      setCopiedOtp(true);
+      setTimeout(() => setCopiedOtp(false), 2000);
+    } catch {
+      const el = document.createElement("textarea");
+      el.value = quizOtp;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      document.body.removeChild(el);
+      setCopiedOtp(true);
+      setTimeout(() => setCopiedOtp(false), 2000);
+    }
+  }
+
+  function formatTimer(totalSec) {
+    if (totalSec === null || totalSec === undefined) return null;
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  const formattedTimer = formatTimer(secondsLeft);
   return (
     <div className="space-y-5">
       <PageHeading
@@ -1655,17 +1878,34 @@ function QuizPage({
                 {activeAttempt?.quiz_title || "Quiz Attempt"}
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Attempt #{activeAttempt?.attempt_id} · {questions.length}{" "}
-                questions
+                {!String(activeAttempt?.attempt_id || "").startsWith("local-") &&
+                activeAttempt?.attempt_id
+                  ? `Attempt #${activeAttempt.attempt_id} · `
+                  : ""}
+                {questions.length} questions
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onBackToList}
-              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              Back to quizzes
-            </button>
+            <div className="flex items-center gap-3">
+              {formattedTimer && !currentResult && (
+                <span
+                  role="timer"
+                  className={`rounded-xl px-3 py-2 font-mono text-xs font-extrabold ${
+                    secondsLeft <= 60
+                      ? "bg-rose-100 text-rose-800"
+                      : "bg-indigo-100 text-indigo-800"
+                  }`}
+                >
+                  Time left: {formattedTimer}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={onBackToList}
+                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Back to quizzes
+              </button>
+            </div>
           </div>
 
           {questions.map((question, questionIndex) => (
@@ -1713,14 +1953,39 @@ function QuizPage({
           {currentResult && (
             <div
               role="status"
-              className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"
+              className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"
             >
-              Attempt #{currentResult.attempt_id} ({currentResult.status}).
-              Score:{" "}
-              <strong>
-                {currentResult.score} / {currentResult.total_marks}
-              </strong>
-              .
+              <div>
+                Status: <strong>{currentResult.status}</strong> · Score:{" "}
+                <strong>
+                  {currentResult.score} / {currentResult.total_marks}
+                </strong>
+                .
+              </div>
+
+              {quizOtp ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-white p-3.5 text-slate-900">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+                      Your Quiz Submission OTP
+                    </p>
+                    <p className="mt-0.5 font-mono text-xl font-extrabold tracking-widest text-slate-900">
+                      {quizOtp}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyOtp}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    {copiedOtp ? "Copied!" : "Copy OTP"}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs font-semibold text-amber-800">
+                  You will get code only if you score 8 or above. Please reattempt the quiz.
+                </p>
+              )}
             </div>
           )}
 
@@ -1742,11 +2007,6 @@ function QuizPage({
           )}
         </form>
       )}
-
-      <QuizHistoryPanel
-        history={history}
-        onReviewAttempt={onReviewAttempt}
-      />
     </div>
   );
 }
@@ -1895,10 +2155,10 @@ export default function StudentDashboard({ user, theme = "light" }) {
   const [availableQuizzes, setAvailableQuizzes] = useState([]);
   const [activeAttempt, setActiveAttempt] = useState(null);
   const [quizQuestions, setQuizQuestions] = useState([]);
-  const [quizHistory, setQuizHistory] = useState([]);
   const [quizStarted, setQuizStarted] = useState(false);
   const [answers, setAnswers] = useState({});
   const [currentResult, setCurrentResult] = useState(null);
+  const [quizOtp, setQuizOtp] = useState("");
   const [quizError, setQuizError] = useState("");
   const [refreshingNotifications, setRefreshingNotifications] = useState(false);
   const [detailModal, setDetailModal] = useState(null);
@@ -1964,7 +2224,6 @@ export default function StudentDashboard({ user, theme = "light" }) {
         apiRequest("/student/courses/remaining"),
         apiRequest("/student/progress"),
         apiRequest("/student/quizzes"),
-        apiRequest("/student/quiz-history"),
       ]);
 
       if (cancelled) return;
@@ -1976,7 +2235,6 @@ export default function StudentDashboard({ user, theme = "light" }) {
         remainingResult,
         progressResult,
         quizzesResult,
-        quizHistoryResult,
       ] = results;
 
       setProfileData(
@@ -1997,11 +2255,6 @@ export default function StudentDashboard({ user, theme = "light" }) {
       setAvailableQuizzes(
         quizzesResult.status === "fulfilled"
           ? quizzesResult.value.quizzes || []
-          : []
-      );
-      setQuizHistory(
-        quizHistoryResult.status === "fulfilled"
-          ? quizHistoryResult.value.attempts || []
           : []
       );
 
@@ -2055,6 +2308,7 @@ export default function StudentDashboard({ user, theme = "light" }) {
     setQuizQuestions([]);
     setAnswers({});
     setCurrentResult(null);
+    setQuizOtp("");
     setQuizError("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [refreshKey]);
@@ -2168,6 +2422,23 @@ export default function StudentDashboard({ user, theme = "light" }) {
 
   async function handleStartQuiz(quizId) {
     setQuizError("");
+    if (quizId === LOCAL_QUIZ_ID) {
+      setActiveAttempt({
+        attempt_id: `local-${Date.now()}`,
+        quiz_id: LOCAL_QUIZ_ID,
+        quiz_title: LOCAL_QUIZ_META.title,
+        status: "In Progress",
+        total_marks: LOCAL_QUIZ_META.total_marks,
+        duration_minutes: LOCAL_QUIZ_META.duration_minutes,
+        is_local: true,
+      });
+      setQuizQuestions(LOCAL_QUIZ_QUESTIONS);
+      setAnswers({});
+      setCurrentResult(null);
+      setQuizOtp("");
+      setQuizStarted(true);
+      return;
+    }
     try {
       const res = await apiRequest(`/student/quizzes/${quizId}/start`, {
         method: "POST",
@@ -2176,34 +2447,13 @@ export default function StudentDashboard({ user, theme = "light" }) {
       setQuizQuestions(res.questions || []);
       setAnswers({});
       setCurrentResult(null);
+      setQuizOtp("");
       setQuizStarted(true);
     } catch (err) {
       setQuizError(err.message || "Could not start quiz.");
     }
   }
 
-  async function handleReviewAttempt(attemptId) {
-    setQuizError("");
-    try {
-      const res = await apiRequest(`/student/quiz-attempts/${attemptId}`);
-      const prefilled = {};
-      (res.questions || []).forEach((q) => {
-        if (
-          q.selected_option_id !== null &&
-          q.selected_option_id !== undefined
-        ) {
-          prefilled[q.question_id] = q.selected_option_id;
-        }
-      });
-      setActiveAttempt(res.attempt);
-      setQuizQuestions(res.questions || []);
-      setAnswers(prefilled);
-      setCurrentResult(res.attempt);
-      setQuizStarted(true);
-    } catch (err) {
-      setQuizError(err.message || "Could not load attempt details.");
-    }
-  }
 
   async function handleQuizSubmit(event) {
     event.preventDefault();
@@ -2215,6 +2465,31 @@ export default function StudentDashboard({ user, theme = "light" }) {
 
     if (unanswered) {
       setQuizError("Please answer each question before submitting.");
+      return;
+    }
+
+    if (activeAttempt.is_local) {
+      let score = 0;
+      quizQuestions.forEach((q) => {
+        const chosen = (q.options || []).find(
+          (o) => o.option_id === answers[q.question_id]
+        );
+        if (chosen?.is_correct) {
+          score += Number(q.marks) || 1;
+        }
+      });
+      const generatedOtp =
+        score >= 8 ? String(Math.floor(100000 + Math.random() * 900000)) : "";
+      const localResult = {
+        ...activeAttempt,
+        score,
+        total_marks: LOCAL_QUIZ_META.total_marks,
+        status: "Submitted",
+        submitted_at: new Date().toISOString(),
+      };
+      setCurrentResult(localResult);
+      setQuizOtp(generatedOtp);
+      setQuizError("");
       return;
     }
 
@@ -2234,11 +2509,9 @@ export default function StudentDashboard({ user, theme = "light" }) {
         }
       );
 
+      const finalScore = Number(res.attempt?.score ?? 0);
       setCurrentResult(res.attempt);
-      setQuizHistory((prev) => [
-        res.attempt,
-        ...prev.filter((item) => item.attempt_id !== res.attempt.attempt_id),
-      ]);
+      setQuizOtp(finalScore >= 8 ? (res.quiz_otp || "") : "");
       setQuizError("");
     } catch (err) {
       setQuizError(err.message || "Quiz submission failed.");
@@ -2251,6 +2524,7 @@ export default function StudentDashboard({ user, theme = "light" }) {
     setQuizQuestions([]);
     setAnswers({});
     setCurrentResult(null);
+    setQuizOtp("");
     setQuizError("");
   }
 
@@ -2290,20 +2564,19 @@ export default function StudentDashboard({ user, theme = "light" }) {
   } else if (section === "quiz") {
     pageContent = (
       <QuizPage
-        quizzes={availableQuizzes}
+        quizzes={availableQuizzes.length > 0 ? availableQuizzes : [LOCAL_QUIZ_META]}
         activeAttempt={activeAttempt}
         questions={quizQuestions}
         started={quizStarted}
         answers={answers}
         setAnswers={setAnswers}
-        history={quizHistory}
         currentResult={currentResult}
+        quizOtp={quizOtp}
         quizError={quizError}
         setQuizError={setQuizError}
         onStartQuiz={handleStartQuiz}
         onSubmit={handleQuizSubmit}
         onBackToList={returnToQuizList}
-        onReviewAttempt={handleReviewAttempt}
       />
     );
   } else if (section === "help") {
@@ -2314,7 +2587,6 @@ export default function StudentDashboard({ user, theme = "light" }) {
         user={user}
         navigate={navigate}
         onViewCourse={openCourse}
-        quizHistory={quizHistory}
         isDark={isDark}
         dashboardData={dashboardData}
         profileData={profileData}
