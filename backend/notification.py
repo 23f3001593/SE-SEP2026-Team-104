@@ -18,7 +18,7 @@ from auth import role_required, get_authenticated_user
 from risk import (
     get_current_term,
     get_student_risk_info,
-    get_milestones,
+    get_applicable_milestones,
     get_student_completion_counts
 )
 
@@ -105,7 +105,9 @@ def generate_milestone_reminder(student):
     ):
         return 0
 
-    milestones = get_milestones(student.level)
+    milestones = get_applicable_milestones(
+        student.level, student.level_start_term
+    )
 
     completed_courses, completed_projects = get_student_completion_counts(student)
 
