@@ -88,13 +88,33 @@ def get_milestones(level):
     raise ValueError("Invalid academic level")
 
 
+LEGACY_CUTOFF = "May 2024"
+
+
+def get_applicable_milestones(level, level_start_term=None):
+    """Foundation 4/6-term and Diploma 3/6/9-term checkpoints only apply to
+    students who started the level in May 2024 or later. Earlier starters are
+    only bound by the final limit (Foundation 9 terms, Diploma 12 terms)."""
+    milestones = get_milestones(level)
+
+    if (
+        level_start_term
+        and term_index(level_start_term) < term_index(LEGACY_CUTOFF)
+    ):
+        final = max(milestones)
+        return {final: milestones[final]}
+
+    return milestones
+
+
 def calculate_risk(
     level,
     terms_elapsed,
     courses_completed,
-    projects_completed=0
+    projects_completed=0,
+    level_start_term=None
 ):
-    milestones = get_milestones(level)
+    milestones = get_applicable_milestones(level, level_start_term)
 
     values = [
         terms_elapsed,
@@ -114,33 +134,46 @@ def calculate_risk(
 
     terms_completed = terms_elapsed - 1
 
-    for deadline, requirement in milestones.items():
-        if terms_completed >= deadline:
-            if (
-                courses_completed < requirement["courses"]
-                or projects_completed < requirement["projects"]
-            ):
-                return "High"
-
-    final_requirement = milestones[max(milestones)]
-
-    if (
-        courses_completed >= final_requirement["courses"]
-        and projects_completed >= final_requirement["projects"]
-    ):
-        return "Low"
-
     if terms_completed == 0:
+        final = milestones[max(milestones)]
+
+        if (
+            courses_completed >= final["courses"]
+            and projects_completed >= final["projects"]
+        ):
+            return "Low"
+
         return "Insufficient data"
+
+    final = milestones[max(milestones)]
+
+    if terms_elapsed > max(milestones):
+        if (
+            courses_completed >= final["courses"]
+            and projects_completed >= final["projects"]
+        ):
+            return "Low"
+
+        return "High"
 
     course_rate = courses_completed / terms_completed
     project_rate = projects_completed / terms_completed
 
-    for deadline, requirement in milestones.items():
-        if deadline <= terms_completed:
+    for deadline, requirement in sorted(milestones.items()):
+        if deadline < terms_elapsed:
+            continue
+
+        if (
+            courses_completed >= requirement["courses"]
+            and projects_completed >= requirement["projects"]
+        ):
             continue
 
         terms_remaining = deadline - terms_completed
+
+        # The current term is the milestone term and it is not met yet
+        if terms_remaining == 1:
+            return "High"
 
         projected_courses = (
             courses_completed + course_rate * terms_remaining
@@ -200,7 +233,8 @@ def calculate_student_risk(student):
             level=student.level,
             terms_elapsed=terms_elapsed,
             courses_completed=courses_completed,
-            projects_completed=projects_completed or 0
+            projects_completed=projects_completed or 0,
+            level_start_term=student.level_start_term
         )
 
     except (ValueError, TypeError, AttributeError):
